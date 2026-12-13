@@ -7,6 +7,10 @@ Forge command line.
                                           budget is spent
   forge doctor                            check the model server: settings, key,
                                           model list and one short reply
+  forge serve                             run the engine for the web app and other
+                                          terminals (needs the server extra)
+  forge sessions | attach <id> | send <id|new> "text"
+                                          use a running `forge serve`
 """
 
 import argparse
@@ -42,7 +46,52 @@ def _parser() -> argparse.ArgumentParser:
 
     doc = sub.add_parser("doctor", help="check that Forge can reach its model server")
     doc.add_argument("--model", help="model to test (default: the configured model)")
+
+    srv = sub.add_parser("serve", help="run the engine server")
+    srv.add_argument("--host", help="address to listen on (default: config server_host, 127.0.0.1)")
+    srv.add_argument("--port", type=int, help="port (default: config server_port, 8787)")
+
+    sub.add_parser("sessions", help="list sessions on the running server")
+
+    att = sub.add_parser("attach", help="follow a session on the running server")
+    att.add_argument("session")
+    att.add_argument("--all", action="store_true", help="replay the whole session first")
+
+    snd = sub.add_parser("send", help="send a message to a session and follow the turn")
+    snd.add_argument("session", help="session id, or 'new'")
+    snd.add_argument("text")
     return p
+
+
+def _run_remote(args) -> int:
+    from harness.remote import Remote, RemoteError, follow, print_sessions
+
+    remote = Remote.from_config(load_config())
+    try:
+        if args.command == "sessions":
+            print_sessions(remote.sessions())
+        elif args.command == "attach":
+            after = 0 if args.all else max(0, _last_seq(remote, args.session) - 50)
+            console.print(Text(f"attached to {args.session} · Ctrl+C to detach", style="dim"))
+            follow(remote, args.session, after=after)
+        elif args.command == "send":
+            sid = args.session
+            if sid == "new":
+                sid = remote.create()["id"]
+                console.print(Text(f"session {sid}", style="dim"))
+            accepted = remote.send(sid, args.text)
+            follow(remote, sid, after=accepted["after"] - 2, until_idle=True)
+    except RemoteError as exc:
+        console.print(Text(f"[forge] {exc}", style="red"))
+        return 1
+    except KeyboardInterrupt:
+        console.print(Text("\ndetached", style="dim"))
+    return 0
+
+
+def _last_seq(remote, sid: str) -> int:
+    events = remote._call("GET", f"/api/sessions/{sid}/events")["events"]
+    return events[-1]["seq"] if events else 0
 
 
 async def _run_doctor(args) -> int:
@@ -171,6 +220,12 @@ def cli(argv: list[str] | None = None) -> None:
             sys.exit(asyncio.run(_run_autopilot(args)))
         if args.command == "doctor":
             sys.exit(asyncio.run(_run_doctor(args)))
+        if args.command == "serve":
+            from harness.server import serve
+            serve(load_config(), host=args.host, port=args.port)
+            return
+        if args.command in ("sessions", "attach", "send"):
+            sys.exit(_run_remote(args))
         asyncio.run(_run_repl())
     except ConfigError as exc:
         console.print(Text(f"[forge] {exc}", style="red"))

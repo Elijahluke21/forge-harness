@@ -1,0 +1,16 @@
+# Forge engine on the NAS. Put this folder on the NAS, then:
+#   cp ../../examples/orin/config.yaml ./data/config.yaml   (edit base_url if needed)
+#   create .env next to this file with FORGE_API_KEY=... and FORGE_SERVER_TOKEN=...
+#   docker compose up -d --build
+# The keys stay in .env on the NAS; never commit that file.
+services:
+  forge:
+    build: ../..
+    container_name: forge
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "8787:8787"          # reach it over Tailscale at http://<nas>:8787
+    volumes:
+      - ./data:/data                       # config.yaml, memory, sessions
+      - /mnt/user/projects:/projects       # Unraid share for projects and repos; change to yours

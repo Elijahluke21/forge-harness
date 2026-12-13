@@ -21,6 +21,22 @@ api_key_env: FORGE_API_KEY
 #   small      Gemma 4 E4B                    (quick jobs)
 model: main-fast
 context_window: 131072
+
+# Model per job. Planning thinks with main; workers act with main-fast.
+models:
+  orchestrator: main
+  planner: main
+  worker: main-fast
+  verifier: main-fast
+  small: small
+# The Orin serves one request at a time; the rest wait in Forge's queue.
+max_concurrent_requests: 1
+
+# Engine server (forge serve). On the NAS the container listens on 0.0.0.0;
+# other machines set server_url to reach it, e.g. http://nas:8787.
+server_port: 8787
+# server_url: http://nas:8787
+server_token_env: FORGE_SERVER_TOKEN
 max_tokens: 8096
 
 # The Orin answers one request at a time today, so parallel steps just queue.

@@ -30,3 +30,4 @@ forge_checkpoint.json
 # Secrets
 .env
 *.env
+.env

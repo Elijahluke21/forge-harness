@@ -37,6 +37,22 @@ class ForgeConfig:
     budget_fraction:  float = 0.90
     stream:           bool  = True
 
+    # Model per job (phase 2): orchestrator, planner, worker, verifier, small,
+    # or a sub-agent role name. Missing jobs fall back to `model`.
+    models:           dict  = field(default_factory=dict)
+    # Model requests in flight at once across every session. The Orin's
+    # llama.cpp runs --parallel 1, so the default queues the rest. 0 = no limit.
+    max_concurrent_requests: int = 1
+
+    # Engine server (`forge serve`) and its clients (`forge sessions/attach/send`)
+    server_host:      str   = "127.0.0.1"
+    server_port:      int   = 8787
+    server_url:       str   = ""          # where clients find the server; default http://127.0.0.1:<port>
+    # Name of the env var holding the server's access token. Unset = no token
+    # required (only safe on 127.0.0.1 or inside Tailscale).
+    server_token_env: str   = "FORGE_SERVER_TOKEN"
+    sessions_dir:     str   = str(Path.home() / ".forge" / "sessions")
+
     # Optional stronger model the autopilot escalates planning to when stuck
     escalation_backend: str = ""
     escalation_model:   str = ""
