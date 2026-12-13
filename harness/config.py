@@ -28,6 +28,9 @@ class ForgeConfig:
     backend:          str   = "ollama"
     model:            str   = "qwen3.6:27b"
     base_url:         str   = ""          # Ollama/OpenAI-compatible endpoint override
+    # Name of the environment variable that holds the gateway's key, e.g.
+    # FORGE_API_KEY. The key itself never goes in a config file.
+    api_key_env:      str   = ""
     max_tokens:       int   = 8096
     context_window:   int   = 32_768
     compact_at:       float = 0.80
@@ -67,6 +70,34 @@ class ForgeConfig:
     # Hooks — shell commands run before/after every tool call
     # Each entry: {"on": "pre"|"post", "tool": "*"|"<name>", "cmd": "..."}
     hooks:            list[dict] = field(default_factory=list)
+
+
+class ConfigError(ValueError):
+    pass
+
+
+def resolve_api_key(cfg: "ForgeConfig") -> str | None:
+    """
+    Read the gateway key from the environment variable named by `api_key_env`.
+    Returns None when no variable is configured (Ollama, or a gateway without
+    a key). Raises ConfigError when one is named but not set, so a missing key
+    shows up as a clear message instead of a 401 from the server.
+    """
+    name = (cfg.api_key_env or "").strip()
+    if not name:
+        return None
+    if name.startswith(("sk-", "Bearer ")) or len(name) > 64:
+        raise ConfigError(
+            "api_key_env should be the NAME of an environment variable "
+            "(e.g. FORGE_API_KEY), not the key itself. Remove the key from the config."
+        )
+    value = os.environ.get(name, "").strip()
+    if not value:
+        raise ConfigError(
+            f"api_key_env is {name!r}, but that environment variable is not set. "
+            f"Set it to the gateway's key before starting Forge."
+        )
+    return value
 
 
 def load_config() -> ForgeConfig:

@@ -1,0 +1,36 @@
+# Forge on the Orin's LiteLLM gateway.
+#
+# Copy to ~/.forge/config.yaml (or FORGE_CONFIG=path) on the machine that runs
+# Forge, then set the key in that machine's environment:
+#
+#   export FORGE_API_KEY=...        # bash / Git Bash
+#   setx FORGE_API_KEY "..."        # Windows, new terminals only
+#
+# The key lives in the environment only. Never paste it into this file.
+# Check the connection with:  forge doctor
+
+backend: litellm
+# How this machine reaches LiteLLM on the Orin. On the tailnet the Orin is
+# "orin"; on the home LAN use its LAN address instead. Port 4000, path /v1.
+base_url: http://orin:4000/v1
+api_key_env: FORGE_API_KEY
+
+# LiteLLM aliases on the Orin:
+#   main       Qwen3.6-35B-A3B, thinking on   (planning, hard problems)
+#   main-fast  same model, thinking off       (day-to-day work, default)
+#   small      Gemma 4 E4B                    (quick jobs)
+model: main-fast
+context_window: 131072
+max_tokens: 8096
+
+# The Orin answers one request at a time today, so parallel steps just queue.
+autopilot:
+  max_rounds: 8
+  stall_rounds: 3
+  max_parallel: 1
+
+budget:
+  max_tokens: 2000000
+  max_spawns: 200
+  max_tool_calls: 1500
+  max_minutes: 180

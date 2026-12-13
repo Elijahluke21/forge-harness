@@ -1,0 +1,16 @@
+# Smoke test: proves the agent loop works end to end on a local model.
+#
+#   mkdir -p /tmp/forge-smoke && cd /tmp/forge-smoke
+#   forge run @<repo>/examples/smoke/goal.md --checks <repo>/examples/smoke/checks.yaml --max-minutes 20
+checks:
+  - id: file-exists
+    cmd: python -c "import pathlib, sys; sys.exit(0 if pathlib.Path('greet.py').is_file() else 1)"
+    timeout: 30
+    description: greet.py exists in the working directory
+  - id: greets
+    cmd: >-
+      python -c "import subprocess, sys;
+      out = subprocess.run([sys.executable, 'greet.py', 'Eli'], capture_output=True, text=True).stdout.strip();
+      print(repr(out)); sys.exit(0 if out == 'Hello, Eli!' else 1)"
+    timeout: 60
+    description: Running `python greet.py Eli` prints exactly `Hello, Eli!`

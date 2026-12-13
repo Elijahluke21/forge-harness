@@ -26,6 +26,10 @@ DEFAULT_MAX_TOKENS = 8096
 ANTHROPIC_DEFAULT_MODEL = "claude-sonnet-4-6"
 OLLAMA_DEFAULT_MODEL = "qwen3.6:27b"
 OLLAMA_BASE_URL = "http://localhost:11434/v1"
+LITELLM_DEFAULT_MODEL = "main-fast"
+LITELLM_BASE_URL = "http://localhost:4000/v1"
+# Ollama ignores the key, but the OpenAI SDK refuses an empty one.
+PLACEHOLDER_API_KEY = "ollama"
 
 TextChunkFn = Callable[[str], None]   # called with each streamed text chunk
 
@@ -149,13 +153,32 @@ class AnthropicClient(BaseClient):
 
 
 # ---------------------------------------------------------------------------
-# Ollama backend  (OpenAI-compatible wire format)
+# OpenAI-compatible backend  (Ollama, LiteLLM, llama.cpp, vLLM)
 # ---------------------------------------------------------------------------
 
-class OllamaClient(BaseClient):
-    def __init__(self, model: str = OLLAMA_DEFAULT_MODEL, base_url: str = OLLAMA_BASE_URL):
+class OpenAICompatClient(BaseClient):
+    """
+    Any server that speaks the OpenAI chat-completions API.
+
+    `api_key` is only needed by gateways that check it, such as LiteLLM on the
+    Orin. Pass it in from an environment variable (see `api_key_env` in the
+    config); it is never read from or written to a config file.
+    """
+
+    def __init__(
+        self,
+        model: str = OLLAMA_DEFAULT_MODEL,
+        base_url: str = OLLAMA_BASE_URL,
+        api_key: str | None = None,
+    ):
         self.model = model
-        self._api = AsyncOpenAI(api_key="ollama", base_url=base_url)
+        self.base_url = base_url
+        self._api = AsyncOpenAI(api_key=api_key or PLACEHOLDER_API_KEY, base_url=base_url)
+
+    async def list_models(self) -> list[str]:
+        """Model names the server offers (LiteLLM aliases, Ollama tags)."""
+        page = await self._api.models.list()
+        return sorted(m.id for m in page.data)
 
     async def send(
         self,
@@ -320,10 +343,32 @@ def _make_tool_call(call_id: str | None, name: str, arguments: str | None) -> To
 # Factory
 # ---------------------------------------------------------------------------
 
+# Kept so existing configs and imports keep working.
+OllamaClient = OpenAICompatClient
+
+BACKENDS = ("anthropic", "ollama", "litellm", "openai")
+
+
 def make_client(backend: str = "ollama", **kwargs) -> BaseClient:
+    """
+    backend:
+      anthropic  Claude through the Anthropic API (needs ANTHROPIC_API_KEY)
+      ollama     local Ollama, default http://localhost:11434/v1
+      litellm    a LiteLLM gateway such as the Orin's, default http://localhost:4000/v1
+      openai     any other OpenAI-compatible server; base_url is required
+    """
     kwargs = {k: v for k, v in kwargs.items() if v}
     if backend == "anthropic":
+        kwargs.pop("base_url", None)
         return AnthropicClient(**kwargs)
     if backend == "ollama":
-        return OllamaClient(**kwargs)
-    raise ValueError(f"Unknown backend: {backend!r}. Choose 'anthropic' or 'ollama'.")
+        return OpenAICompatClient(**kwargs)
+    if backend == "litellm":
+        kwargs.setdefault("model", LITELLM_DEFAULT_MODEL)
+        kwargs.setdefault("base_url", LITELLM_BASE_URL)
+        return OpenAICompatClient(**kwargs)
+    if backend == "openai":
+        if "base_url" not in kwargs:
+            raise ValueError("backend 'openai' needs base_url set in the config")
+        return OpenAICompatClient(**kwargs)
+    raise ValueError(f"Unknown backend: {backend!r}. Choose one of: {', '.join(BACKENDS)}.")

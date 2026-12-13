@@ -3,9 +3,13 @@
 # or keep as .forge.yaml in a project directory for project-local settings.
 # Unknown keys are reported at startup.
 
+# backend: ollama | litellm | openai | anthropic
+# For the Orin's LiteLLM gateway, start from examples/orin/config.yaml.
 backend: ollama
 model: qwen3.6:27b
 # base_url: http://localhost:11434/v1
+# Name of the environment variable holding the server's key (never the key itself):
+# api_key_env: FORGE_API_KEY
 max_tokens: 8096
 context_window: 32768
 compact_at: 0.80

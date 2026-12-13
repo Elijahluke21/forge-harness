@@ -11,7 +11,7 @@ from pathlib import Path
 from harness.agent import Agent, make_spawn_tool
 from harness.budget import RunBudget
 from harness.client import BaseClient, make_client
-from harness.config import ForgeConfig
+from harness.config import ForgeConfig, resolve_api_key
 from harness.context.manager import ContextManager
 from harness.memory import tools as memory_tools
 from harness.memory.store import MemoryStore
@@ -67,7 +67,9 @@ def build_forge(
     budget: RunBudget | None = None,
 ) -> Forge:
     ws = Workspace(workspace or cfg.workspace or None)
-    client = client or make_client(backend=cfg.backend, model=cfg.model, base_url=cfg.base_url)
+    client = client or make_client(
+        backend=cfg.backend, model=cfg.model, base_url=cfg.base_url, api_key=resolve_api_key(cfg),
+    )
     store = MemoryStore(Path(cfg.memory_path).expanduser())
     stats = SessionStats(budget=budget if budget is not None else make_budget(cfg))
     cache = ResultCache()
