@@ -33,9 +33,10 @@ models:
 max_concurrent_requests: 1
 
 # Engine server (forge serve). On the NAS the container listens on 0.0.0.0;
-# other machines set server_url to reach it, e.g. http://nas:8787.
+# its port is bound to the NAS itself, and other machines reach it through
+# Tailscale Serve, e.g. server_url: https://<nas>.<tailnet>.ts.net:8443
 server_port: 8787
-# server_url: http://nas:8787
+# server_url: https://nas.<tailnet>.ts.net:8443
 server_token_env: FORGE_SERVER_TOKEN
 
 # Projects and scheduled jobs (phase 5). /projects is the NAS share mounted

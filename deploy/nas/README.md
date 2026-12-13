@@ -14,9 +14,16 @@ web app talk to the engine.
 
 4. Point the projects volume in `docker-compose.yml` at the share that holds
    your projects and repos.
-5. `docker compose up -d --build`, then check `http://<nas>:8787/api/health`.
+5. `docker compose up -d --build`, then on the NAS check
+   `curl http://localhost:8787/api/health`.
+6. Share it on the tailnet with Tailscale Serve:
 
-Open the Jarvis web app at `http://<nas>:8787` and enter the token.
+       tailscale serve --bg --https=8443 http://localhost:8787
+
+**Tailscale only.** The container's port is bound to 127.0.0.1, so the engine
+can't be reached from the home LAN or anywhere else except through Tailscale
+Serve. Open the Jarvis web app at `https://<nas>.<tailnet>.ts.net:8443` from a
+device on your tailnet and enter the token.
 
 **Budget project.** In the web app, open Projects, make a project called
 Budget from the budget template, open its instructions and paste in the
@@ -24,15 +31,13 @@ instructions from your budget chat. Then add a job in Jobs, for example
 "Weekly budget review", `weekly sun 19:00`, project Budget, "Do the weekly
 budget review." Keep account numbers and passwords out of the project.
 
-**Voice needs https.** Browsers only allow the microphone on secure pages, so
-put the engine behind Tailscale Serve on the NAS (the same way Open WebUI is
-served from the Orin), for example `tailscale serve --bg --https=8443 http://localhost:8787`,
-then open `https://<nas>.<tailnet>.ts.net:8443`. Typing works over plain http.
+Tailscale Serve also gives the page https, which browsers require before
+they allow the microphone for voice.
 
 From any machine on the tailnet:
 
     export FORGE_SERVER_TOKEN=...          # same token as the NAS
-    # in ~/.forge/config.yaml: server_url: http://<nas>:8787
+    # in ~/.forge/config.yaml: server_url: https://<nas>.<tailnet>.ts.net:8443
     forge send new "What's in my projects folder?"
     forge sessions
     forge attach <session id>
