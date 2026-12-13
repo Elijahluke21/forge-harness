@@ -1,0 +1,25 @@
+# Running the Forge engine on the NAS
+
+The engine (`forge serve`) runs in a container on the NAS, which is always on
+and already on Tailscale. The Orin stays the model box; the terminal and the
+web app talk to the engine.
+
+1. Copy this repo to the NAS (or `git clone` it there).
+2. In `deploy/nas/`, make `data/config.yaml` from `examples/orin/config.yaml`.
+   Set `base_url` to however the NAS reaches LiteLLM on the Orin, port 4000.
+3. Make `deploy/nas/.env` with two lines, and keep it off GitHub:
+
+       FORGE_API_KEY=<the LiteLLM key from the Orin>
+       FORGE_SERVER_TOKEN=<any long random string, for the web app and terminals>
+
+4. Point the projects volume in `docker-compose.yml` at the share that holds
+   your projects and repos.
+5. `docker compose up -d --build`, then check `http://<nas>:8787/api/health`.
+
+From any machine on the tailnet:
+
+    export FORGE_SERVER_TOKEN=...          # same token as the NAS
+    # in ~/.forge/config.yaml: server_url: http://<nas>:8787
+    forge send new "What's in my projects folder?"
+    forge sessions
+    forge attach <session id>

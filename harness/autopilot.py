@@ -131,7 +131,8 @@ class Autopilot:
         self._write_spec(goal)
         self._emit("run_start", goal=goal, checks=[c.id for c in self.checks])
 
-        planner: BaseClient = self.agent.client
+        router = getattr(self.agent, "router", None)
+        planner: BaseClient = router.for_role("planner") if router else self.agent.client
         escalated = False
         best = -1
         stalls = 0

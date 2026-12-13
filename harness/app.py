@@ -16,6 +16,7 @@ from harness.context.manager import ContextManager
 from harness.memory import tools as memory_tools
 from harness.memory.store import MemoryStore
 from harness.planning import make_plan_tool
+from harness.router import ModelRouter
 from harness.prompt import build_system_prompt
 from harness.session import ResultCache, SessionStats
 from harness.tools import bash, files
@@ -44,6 +45,7 @@ class Forge:
     worker_registry: ToolRegistry
     workspace: Workspace
     escalation_client: BaseClient | None = None
+    router: ModelRouter | None = None
 
 
 def make_budget(cfg: ForgeConfig) -> RunBudget | None:
@@ -57,6 +59,18 @@ def make_budget(cfg: ForgeConfig) -> RunBudget | None:
     return budget if any(limits) else None
 
 
+def make_router(cfg: ForgeConfig) -> ModelRouter:
+    """One router per process: every session shares its request gate."""
+    api_key = resolve_api_key(cfg)
+    return ModelRouter(
+        default_model=cfg.model,
+        make=lambda model: make_client(backend=cfg.backend, model=model,
+                                       base_url=cfg.base_url, api_key=api_key),
+        models=cfg.models,
+        max_concurrent=cfg.max_concurrent_requests,
+    )
+
+
 def build_forge(
     cfg: ForgeConfig,
     client: BaseClient | None = None,
@@ -65,11 +79,18 @@ def build_forge(
     on_spawn=None,
     confirm_fn=None,
     budget: RunBudget | None = None,
+    router: ModelRouter | None = None,
 ) -> Forge:
+    """
+    Pass `client` to use one model for everything (tests, scripts). Otherwise
+    jobs are routed by `cfg.models` through a shared request gate; pass the
+    same `router` to several builds (the server does) so they share the gate.
+    """
     ws = Workspace(workspace or cfg.workspace or None)
-    client = client or make_client(
-        backend=cfg.backend, model=cfg.model, base_url=cfg.base_url, api_key=resolve_api_key(cfg),
-    )
+    if client is None:
+        router = router or make_router(cfg)
+        client = router.for_role("orchestrator")
+    planner_client = router.for_role("planner") if router else client
     store = MemoryStore(Path(cfg.memory_path).expanduser())
     stats = SessionStats(budget=budget if budget is not None else make_budget(cfg))
     cache = ResultCache()
@@ -106,8 +127,9 @@ def build_forge(
         memory_store=store,
         session_stats=stats,
         result_cache=cache,
+        router=router,
     )
-    orch_registry.add(make_plan_tool(client, store, stats))
+    orch_registry.add(make_plan_tool(planner_client, store, stats))
     orch_registry.add(make_spawn_tool(orchestrator, worker_registry))
 
     for reg in (orch_registry, worker_registry):
@@ -120,4 +142,4 @@ def build_forge(
     if cfg.escalation_backend and cfg.escalation_model:
         escalation = make_client(backend=cfg.escalation_backend, model=cfg.escalation_model)
 
-    return Forge(cfg, client, orchestrator, worker_registry, ws, escalation)
+    return Forge(cfg, client, orchestrator, worker_registry, ws, escalation, router)

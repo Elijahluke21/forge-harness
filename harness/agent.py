@@ -98,8 +98,11 @@ class Agent:
         session_stats: SessionStats | None = None,
         result_cache: ResultCache | None = None,
         on_stream_chunk: TextChunkFn | None = None,
+        router=None,
     ):
         self.client = client
+        # harness.router.ModelRouter, or None to give every sub-agent this client
+        self.router = router
         self.registry = registry
         self.system = system
         self.max_tokens = max_tokens
@@ -228,7 +231,7 @@ async def spawn_subagent(
     role_system = role_obj.system if role_obj else DEFAULT_SUBAGENT_SYSTEM
     role_tools = role_obj.tools if role_obj else None
 
-    def make_child(system: str, tools: list[str] | None) -> Agent:
+    def make_child(system: str, tools: list[str] | None, job: str = "") -> Agent:
         child_ctx = None
         if parent.context_manager:
             pc = parent.context_manager
@@ -238,8 +241,12 @@ async def spawn_subagent(
                 budget_fraction=0.85,
                 offload_dir=pc.offload_dir,
             )
+        if parent.router is not None:
+            client = parent.router.for_role(job or (role_obj.name if role_obj else "worker"))
+        else:
+            client = parent.client
         child = Agent(
-            client=parent.client,
+            client=client,
             registry=worker_registry,
             system=system,
             max_tokens=parent.max_tokens,
@@ -252,6 +259,7 @@ async def spawn_subagent(
             memory_store=parent.memory_store,
             session_stats=parent.session_stats,
             result_cache=parent.result_cache,
+            router=parent.router,
         )
         child.registry = _child_registry(child, worker_registry, tools)
         return child
@@ -286,6 +294,7 @@ async def spawn_subagent(
         verifier = make_child(
             f"{VERIFIER_SYSTEM}\n\nContext:\nOriginal task: {task}\n\nResult to verify:\n{result.answer}",
             ["bash", "read_file"],
+            job="verifier",
         )
         verdict = (await verifier.run_subtask(f"Verify: {task}")).answer.strip()
         result.verification = verdict
