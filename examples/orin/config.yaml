@@ -37,6 +37,11 @@ max_concurrent_requests: 1
 server_port: 8787
 # server_url: http://nas:8787
 server_token_env: FORGE_SERVER_TOKEN
+
+# Projects and scheduled jobs (phase 5). /projects is the NAS share mounted
+# into the container; on another machine use any folder.
+projects_dir: /projects
+timezone: America/Chicago
 max_tokens: 8096
 
 # The Orin answers one request at a time today, so parallel steps just queue.

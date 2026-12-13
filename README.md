@@ -20,11 +20,15 @@ In the chat: `/mode`, `/plan <goal>`, `/diff`, `/sessions`, `/resume <id>`,
 
 - **full** (default): runs everything except security and admin steps
   (sudo, services, firewall, Tailscale, users, disks, SSH keys and `.env`
-  files, force pushes, cron), which ask first. With nobody to ask
-  (`forge exec`, the server) those steps are refused and Forge says what it
-  needed.
+  files, force pushes, cron), which ask first. In the web app the question
+  shows as a card with Allow and Don't run it (unanswered after 15 minutes
+  means no); from a terminal attached to the server, `forge approve <session>
+  <id> yes|no`. With nobody to ask (`forge exec`, scheduled jobs) those steps
+  are refused and Forge says what it needed.
 - **ask**: confirms every command and file change.
 - **read**: read-only.
+
+Each chat in the web app has its own mode, picked in the header.
 
 ## Project instructions
 
@@ -32,9 +36,27 @@ Forge reads `FORGE.md` from the project (or the nearest parent up to the git
 root; `AGENTS.md` or `CLAUDE.md` if there is no `FORGE.md`) and
 `~/.forge/FORGE.md` for rules that apply everywhere. `/init` creates one.
 
+## Projects
+
+A project is a folder in `projects_dir` (`/projects` on the NAS) with its own
+`FORGE.md`. Make one from the web app's Projects panel (blank, or the budget
+template), edit its instructions there, and start chats in it; those chats work
+in its folder. `forge send new --project Budget "..."` does the same from a
+terminal.
+
+## Scheduled jobs
+
+A job runs a prompt on a schedule, in a project, as a new chat you can read
+later: `daily 07:30`, `weekdays 18:00`, `weekly sun 19:00`, `every 30 minutes`
+or `every 2 hours`, in the config's `timezone` (America/Chicago by default).
+Jobs run with nobody there, so admin steps are skipped. Manage them in the web
+app's Jobs panel; `forge jobs` lists them and `forge jobs run <id>` runs one now.
+Runs missed while the engine was off are skipped, not caught up.
+
 ## Web app
 
 `web/` is the Jarvis web app (React): chats, tool calls with diffs, stop,
+approvals, projects, scheduled jobs,
 push-to-talk, hands-free listening for a wake word you choose, and answers
 read aloud in a voice you pick (Kokoro's British voices first). Speech goes
 through the gateway's `stt` and `tts` models on the Orin.

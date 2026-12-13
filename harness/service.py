@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import secrets
+from datetime import datetime
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -20,6 +22,8 @@ from harness.budget import HarnessAbort
 from harness.client import BaseClient
 from harness.config import ForgeConfig
 from harness.events import SessionStore
+from harness.modes import MODES
+from harness import projects
 from harness.router import ModelRouter
 from harness.text import strip_think
 
@@ -28,6 +32,10 @@ CHUNK_FLUSH_CHARS = 64
 
 
 class SessionBusy(RuntimeError):
+    pass
+
+
+class BadRequest(ValueError):
     pass
 
 
@@ -86,6 +94,8 @@ class LiveSession:
     forge: Forge
     task: asyncio.Task | None = None
     text_buf: list[str] = field(default_factory=list)
+    # approval id -> future the waiting tool call is blocked on
+    pending: dict[str, asyncio.Future] = field(default_factory=dict)
 
     @property
     def busy(self) -> bool:
@@ -112,16 +122,85 @@ class SessionManager:
 
     # -- sessions ---------------------------------------------------------
 
-    def create(self, title: str = "", workspace: str = "", user: str = "") -> dict:
+    def create(self, title: str = "", workspace: str = "", user: str = "",
+               project: str = "", mode: str = "", unattended: bool = False) -> dict:
+        """
+        `project` starts the session in that project's folder (and its
+        FORGE.md). `unattended` sessions (scheduled jobs) have nobody to ask,
+        so steps that need approval are refused instead of waiting.
+        """
+        if mode and mode not in MODES:
+            raise BadRequest(f"mode must be one of {', '.join(MODES)}")
+        if project:
+            try:
+                info = projects.get_project(self.cfg.projects_dir, project, self.cfg.instructions_file)
+            except projects.ProjectError as exc:
+                raise BadRequest(str(exc)) from None
+            except KeyError:
+                raise BadRequest(f"no project called {project!r}") from None
+            workspace, project = info["path"], info["name"]
         meta = self.store.create(title=title, workspace=workspace, user=user)
-        self.store.append(meta["id"], "session_created", title=meta["title"], workspace=workspace)
+        extra = {k: v for k, v in (("project", project), ("mode", mode)) if v}
+        if unattended:
+            extra["unattended"] = True
+        if extra:
+            meta = self.store.update_meta(meta["id"], **extra)
+        self.store.append(meta["id"], "session_created", title=meta["title"], workspace=workspace,
+                          project=project, mode=mode or self.cfg.approval_mode)
         return meta
+
+    def set_mode(self, sid: str, mode: str) -> dict:
+        if mode not in MODES:
+            raise BadRequest(f"mode must be one of {', '.join(MODES)}")
+        meta = self.store.update_meta(sid, mode=mode)
+        live = self._live.get(sid)
+        if live and live.forge:
+            live.forge.policy.mode = mode
+        self._emit(sid, "mode", mode=mode)
+        return meta
+
+    # -- approvals --------------------------------------------------------
+
+    def _make_ask(self, sid: str, live: "LiveSession"):
+        async def ask(name: str, inputs: dict, reason: str) -> bool:
+            aid = secrets.token_hex(4)
+            fut = asyncio.get_running_loop().create_future()
+            live.pending[aid] = fut
+            live.flush_text()   # type: ignore[attr-defined]
+            self._emit(sid, "approval_needed", id=aid, tool=name, reason=reason,
+                       input=_preview(inputs, 2000))
+            self.store.update_meta(sid, status="waiting")   # the chat list shows it
+            try:
+                allow = await asyncio.wait_for(fut, timeout=self.cfg.approval_timeout_seconds or None)
+                by = "user"
+            except asyncio.TimeoutError:
+                allow, by = False, "timeout"
+            finally:
+                live.pending.pop(aid, None)
+                if not live.pending:
+                    self.store.update_meta(sid, status="running")
+            self._emit(sid, "approval_resolved", id=aid, allow=allow, by=by)
+            return allow
+        return ask
+
+    def pending_approvals(self, sid: str) -> list[str]:
+        live = self._live.get(sid)
+        return list(live.pending) if live else []
+
+    def resolve_approval(self, sid: str, aid: str, allow: bool) -> bool:
+        """Answer a waiting approval. False if there is no such approval waiting."""
+        live = self._live.get(sid)
+        fut = live.pending.get(aid) if live else None
+        if fut is None or fut.done():
+            return False
+        fut.set_result(bool(allow))
+        return True
 
     def list(self) -> list[dict]:
         metas = self.store.list()
         for m in metas:
             live = self._live.get(m["id"])
-            if m.get("status") == "running" and not (live and live.busy):
+            if m.get("status") in ("running", "waiting") and not (live and live.busy):
                 m["status"] = "interrupted"   # server restarted mid-turn
         return metas
 
@@ -134,6 +213,8 @@ class SessionManager:
             "waiting_requests": self.router.gate.waiting if self.router else 0,
             "active_requests": self.router.gate.active if self.router else 0,
             "live_sessions": sum(1 for s in self._live.values() if s.busy),
+            "approval_mode": self.cfg.approval_mode,
+            "timezone": self.cfg.timezone,
         }
 
     def _emit(self, sid: str, kind: str, **data) -> None:
@@ -184,6 +265,8 @@ class SessionManager:
             on_tool_call=on_tool,
             on_spawn=on_spawn,
             router=self.router,
+            ask_fn=None if meta.get("unattended") else self._make_ask(sid, live),
+            approval_mode=meta.get("mode") or None,
         )
         live.forge.orchestrator.messages = self.store.load_messages(sid)
         self._live[sid] = live
@@ -250,6 +333,20 @@ class SessionManager:
         except asyncio.CancelledError:
             pass
         return True
+
+    async def run_job(self, job: dict, on_session=None) -> str:
+        """Run a scheduled job as a new unattended session; returns how it ended."""
+        from harness.scheduler import zone
+        stamp = datetime.now(zone(self.cfg.timezone)).strftime("%b %d %H:%M")
+        meta = self.create(title=f"{job['name']} · {stamp}", project=job.get("project", ""),
+                           unattended=True)
+        sid = meta["id"]
+        self.store.update_meta(sid, job=job["id"])
+        if on_session:
+            on_session(sid)
+        await self.send(sid, job["prompt"])
+        await self.wait_idle(sid)
+        return self.store.meta(sid).get("status", "idle")
 
     async def wait_idle(self, sid: str) -> None:
         live = self._live.get(sid)

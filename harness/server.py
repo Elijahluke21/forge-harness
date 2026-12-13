@@ -4,7 +4,7 @@
     GET  /api/health                         ok, version
     GET  /api/info                           models per job, request queue
     GET  /api/sessions                       sessions, newest first
-    POST /api/sessions                       {"title"?, "workspace"?} -> meta
+    POST /api/sessions                       {"title"?, "workspace"?, "project"?, "mode"?} -> meta
     GET  /api/sessions/{id}                  meta
     POST /api/sessions/{id}/messages         {"text"} -> 202, turn runs in the background
     POST /api/sessions/{id}/cancel           stop the running turn
@@ -12,6 +12,17 @@
     GET  /api/sessions/{id}/stream?after=N   the same as Server-Sent Events, live;
                                              &until_idle=1 closes after the turn ends
     PATCH /api/sessions/{id}                 {"title"} -> meta
+    PATCH /api/sessions/{id}                 {"mode"} -> full | ask | read
+    POST /api/sessions/{id}/approvals/{aid}  {"allow": true|false} answers a waiting step
+    GET  /api/projects                       projects and templates
+    POST /api/projects                       {"name", "template"?} -> project
+    GET  /api/projects/{name}/instructions   {"text"} (its FORGE.md)
+    PUT  /api/projects/{name}/instructions   {"text"} -> project
+    GET  /api/jobs                           scheduled jobs, time zone
+    POST /api/jobs                           {"name", "schedule", "prompt", "project"?, "enabled"?}
+    PATCH /api/jobs/{id}                     any of those fields
+    DELETE /api/jobs/{id}
+    POST /api/jobs/{id}/run                  run it now
     GET  /api/voice                          voice settings and voices
     POST /api/voice/transcribe               raw audio body -> {"text"}
     POST /api/voice/speak                    {"text", "voice"?} -> audio/mpeg
@@ -31,7 +42,9 @@ import os
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
-from harness.service import SessionBusy, SessionManager
+from harness import projects
+from harness.scheduler import JobStore, Scheduler, ScheduleError
+from harness.service import BadRequest, SessionBusy, SessionManager
 from harness.voice import Voice, VoiceError
 
 try:
@@ -59,14 +72,27 @@ def _version() -> str:
 
 
 def create_app(manager: SessionManager, token: str | None = None,
-               voice: Voice | None = None, web_dir: str | Path | None = None) -> FastAPI:
+               voice: Voice | None = None, web_dir: str | Path | None = None,
+               scheduler: Scheduler | None = None) -> FastAPI:
+    cfg = manager.cfg
+    if scheduler is None:
+        scheduler = Scheduler(JobStore(cfg.jobs_path, cfg.timezone), manager.run_job)
+    jobs = scheduler.store
+    background: set[asyncio.Task] = set()
+
     @contextlib.asynccontextmanager
     async def lifespan(_app):
+        if cfg.scheduler_enabled:
+            scheduler.start()
         yield
+        await scheduler.stop()
+        for t in list(background):
+            t.cancel()
         await manager.shutdown()
 
     app = FastAPI(title="Forge", version=_version(), lifespan=lifespan)
     app.state.manager = manager
+    app.state.scheduler = scheduler
     voice = voice or Voice(manager.cfg)
 
     def auth(request: Request) -> None:
@@ -98,8 +124,13 @@ def create_app(manager: SessionManager, token: str | None = None,
     @app.post("/api/sessions", dependencies=[Depends(auth)], status_code=201)
     async def create_session(request: Request):
         body = await _json(request)
-        return manager.create(title=str(body.get("title", ""))[:200],
-                              workspace=str(body.get("workspace", "")))
+        try:
+            return manager.create(title=str(body.get("title", ""))[:200],
+                                  workspace=str(body.get("workspace", "")),
+                                  project=str(body.get("project", "") or ""),
+                                  mode=str(body.get("mode", "") or ""))
+        except BadRequest as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from None
 
     @app.get("/api/sessions/{sid}", dependencies=[Depends(auth)])
     def get_session(sid: str):
@@ -108,10 +139,112 @@ def create_app(manager: SessionManager, token: str | None = None,
     @app.patch("/api/sessions/{sid}", dependencies=[Depends(auth)])
     async def rename_session(sid: str, request: Request):
         meta_or_404(sid)
-        title = " ".join(str((await _json(request)).get("title", "")).split())[:200]
-        if not title:
-            raise HTTPException(status_code=400, detail="title is required")
-        return manager.store.update_meta(sid, title=title)
+        body = await _json(request)
+        meta = None
+        if "mode" in body:
+            try:
+                meta = manager.set_mode(sid, str(body["mode"]))
+            except BadRequest as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from None
+        if "title" in body or meta is None:
+            title = " ".join(str(body.get("title", "")).split())[:200]
+            if not title:
+                raise HTTPException(status_code=400, detail="title is required")
+            meta = manager.store.update_meta(sid, title=title)
+        return meta
+
+    @app.post("/api/sessions/{sid}/approvals/{aid}", dependencies=[Depends(auth)])
+    async def answer_approval(sid: str, aid: str, request: Request):
+        meta_or_404(sid)
+        body = await _json(request)
+        if not isinstance(body.get("allow"), bool):
+            raise HTTPException(status_code=400, detail="allow must be true or false")
+        if not manager.resolve_approval(sid, aid, body["allow"]):
+            raise HTTPException(status_code=404, detail="nothing is waiting for that approval")
+        return {"ok": True}
+
+    # -- projects ---------------------------------------------------------
+
+    def project_call(fn, *args):
+        try:
+            return fn(cfg.projects_dir, *args, instructions_file=cfg.instructions_file)
+        except projects.ProjectError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from None
+        except KeyError:
+            raise HTTPException(status_code=404, detail="no such project") from None
+
+    @app.get("/api/projects", dependencies=[Depends(auth)])
+    def list_projects():
+        return {"projects": projects.list_projects(cfg.projects_dir, cfg.instructions_file),
+                "templates": projects.templates(), "projects_dir": cfg.projects_dir}
+
+    @app.post("/api/projects", dependencies=[Depends(auth)], status_code=201)
+    async def create_project(request: Request):
+        body = await _json(request)
+        return project_call(projects.create_project, str(body.get("name", "")),
+                            str(body.get("template") or "blank"))
+
+    @app.get("/api/projects/{name}/instructions", dependencies=[Depends(auth)])
+    def get_instructions(name: str):
+        return {"text": project_call(projects.read_instructions, name), "file": cfg.instructions_file}
+
+    @app.put("/api/projects/{name}/instructions", dependencies=[Depends(auth)])
+    async def put_instructions(name: str, request: Request):
+        text = (await _json(request)).get("text")
+        if not isinstance(text, str):
+            raise HTTPException(status_code=400, detail="text is required")
+        return project_call(projects.write_instructions, name, text)
+
+    # -- scheduled jobs ---------------------------------------------------
+
+    def job_or_404(jid: str) -> dict:
+        try:
+            return jobs.get(jid)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="no such job") from None
+
+    def check_job_project(body: dict) -> None:
+        name = str(body.get("project") or "")
+        if name:
+            project_call(projects.get_project, name)
+
+    @app.get("/api/jobs", dependencies=[Depends(auth)])
+    def list_jobs():
+        return {"jobs": jobs.list(), "timezone": cfg.timezone, "enabled": cfg.scheduler_enabled}
+
+    @app.post("/api/jobs", dependencies=[Depends(auth)], status_code=201)
+    async def create_job(request: Request):
+        body = await _json(request)
+        check_job_project(body)
+        try:
+            return jobs.create(body)
+        except ScheduleError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from None
+
+    @app.patch("/api/jobs/{jid}", dependencies=[Depends(auth)])
+    async def update_job(jid: str, request: Request):
+        job_or_404(jid)
+        body = await _json(request)
+        check_job_project(body)
+        try:
+            return jobs.update(jid, body)
+        except ScheduleError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from None
+
+    @app.delete("/api/jobs/{jid}", dependencies=[Depends(auth)])
+    def delete_job(jid: str):
+        job_or_404(jid)
+        jobs.delete(jid)
+        return {"deleted": True}
+
+    @app.post("/api/jobs/{jid}/run", dependencies=[Depends(auth)], status_code=202)
+    async def run_job_now(jid: str):
+        job_or_404(jid)
+        task = asyncio.create_task(scheduler.run_now(jid))
+        background.add(task)
+        task.add_done_callback(background.discard)
+        await asyncio.sleep(0.05)   # let it create the session so the reply can name it
+        return {"started": True, "session": jobs.get(jid).get("last_session")}
 
     @app.get("/api/voice", dependencies=[Depends(auth)])
     def voice_settings():
@@ -175,7 +308,7 @@ def create_app(manager: SessionManager, token: str | None = None,
                 for e in manager.store.read(sid, after=after):
                     seen = e.seq
                     yield _sse(e)
-                if until_idle and manager.store.meta(sid).get("status") != "running":
+                if until_idle and manager.store.meta(sid).get("status") not in ("running", "waiting"):
                     return
                 while True:
                     try:

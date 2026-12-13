@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, ApiError, getToken, setToken, stream, type Meta, type VoiceSettings } from "./api";
+import { api, ApiError, getToken, setToken, stream, type Meta, type Project, type VoiceSettings } from "./api";
 import { Chat } from "./Chat";
+import { JobsPanel, ProjectsPanel } from "./Panels";
 import { loadPrefs, savePrefs, type Prefs } from "./settings";
-import { afterWakeWord, apply, build, empty, type Timeline } from "./timeline";
+import { afterWakeWord, apply, build, empty, MODE_NAMES, waitingApprovals, type Timeline } from "./timeline";
 import { HandsFree, micAvailable, PushToTalk, say, stopSpeaking } from "./voice";
 
 type Gate = "loading" | "token" | "ready" | "down";
@@ -86,6 +87,10 @@ export default function App() {
   const [info, setInfo] = useState<Record<string, any>>();
   const [showSettings, setShowSettings] = useState(false);
   const [showList, setShowList] = useState(false);
+  const [showProjects, setShowProjects] = useState(false);
+  const [showJobs, setShowJobs] = useState(false);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [newProject, setNewProjectState] = useState(() => localStorage.getItem("forge.project") ?? "");
   const [recording, setRecording] = useState(false);
   const [listening, setListening] = useState(false);
   const [heard, setHeard] = useState("");
@@ -106,6 +111,25 @@ export default function App() {
     setSessions(await api.sessions());
   }, []);
 
+  const refreshProjects = useCallback(async () => {
+    const r = await api.projects();
+    setProjects(r.projects);
+    setNewProjectState((p) => (p && !r.projects.some((x) => x.name === p) ? "" : p));
+  }, []);
+
+  const setNewProject = (p: string) => {
+    setNewProjectState(p);
+    if (p) localStorage.setItem("forge.project", p);
+    else localStorage.removeItem("forge.project");
+  };
+
+  const startIn = (p: string) => {
+    setNewProject(p);
+    setCurrent(null);
+    setShowProjects(false);
+    setShowList(false);
+  };
+
   const connect = useCallback(async () => {
     try {
       await api.health();
@@ -122,13 +146,14 @@ export default function App() {
         if (!localStorage.getItem("forge.prefs")) setPrefs(loadPrefs({ voice: v.voice, wakeWord: v.wake_word }));
       }).catch(() => {});
       api.info().then(setInfo).catch(() => {});
+      refreshProjects().catch(() => {});
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) {
         setWrongToken(!!getToken());
         setGate("token");
       } else setGate("down");
     }
-  }, [refreshSessions]);
+  }, [refreshSessions, refreshProjects]);
 
   useEffect(() => {
     connect();
@@ -149,7 +174,10 @@ export default function App() {
       setTimeline(t);
       stop = stream(current, t.lastSeq, (e) => {
         setTimeline((prev) => apply(prev, e));
-        if (e.kind === "turn_end") refreshSessions().catch(() => {});
+        if (e.kind === "turn_end" || e.kind === "mode") refreshSessions().catch(() => {});
+        if (e.kind === "approval_needed" && (spokenTurn.current || hands.current || loadPrefs().autoSpeak)) {
+          say("I need your OK before I run that. It's on the screen.", loadPrefs().voice).catch(() => {});
+        }
       });
     }).catch((e) => setNotice(String(e.message ?? e)));
     return () => {
@@ -180,7 +208,7 @@ export default function App() {
     let sid = currentRef.current;
     try {
       if (!sid) {
-        sid = (await api.create()).id;
+        sid = (await api.create({ project: newProject || undefined })).id;
         currentRef.current = sid;
         setCurrent(sid);
         await refreshSessions();
@@ -192,7 +220,26 @@ export default function App() {
       if (e instanceof ApiError && e.status === 409) setNotice("Still working on the last message. Stop it first or wait.");
       else setNotice(e instanceof Error ? e.message : String(e));
     }
-  }, [refreshSessions]);
+  }, [refreshSessions, newProject]);
+
+  const answerApproval = useCallback(async (id: string, allow: boolean) => {
+    if (!currentRef.current) return;
+    try {
+      await api.approve(currentRef.current, id, allow);
+    } catch (e) {
+      setNotice(e instanceof ApiError && e.status === 404 ? "That step isn't waiting anymore." : e instanceof Error ? e.message : String(e));
+    }
+  }, []);
+
+  const changeMode = async (mode: string) => {
+    if (!current) return;
+    try {
+      await api.setMode(current, mode);
+      await refreshSessions();
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : String(e));
+    }
+  };
 
   const togglePtt = async () => {
     const blocked = micAvailable();
@@ -272,39 +319,64 @@ export default function App() {
   if (gate === "token") return <TokenScreen wrong={wrongToken} onDone={connect} />;
 
   const running = timeline.status === "running";
-  const title = sessions.find((s) => s.id === current)?.title ?? "New chat";
+  const meta = sessions.find((s) => s.id === current);
+  const title = meta?.title ?? "New chat";
+  const headerProject = meta ? meta.project : newProject;
+  const waiting = waitingApprovals(timeline).length;
 
   return (
     <div className={`app ${showList ? "list-open" : ""}`}>
       <aside className="sidebar">
         <div className="brand"><span className="orb small" /> Jarvis</div>
-        <button className="new" onClick={() => { setCurrent(null); setShowList(false); }}>+ New chat</button>
+        <div className="new-row">
+          <button className="new" onClick={() => { setCurrent(null); setShowList(false); }}>+ New chat</button>
+          <select value={newProject} onChange={(e) => startIn(e.target.value)} aria-label="Project for new chats"
+            title="Project for new chats">
+            <option value="">No project</option>
+            {projects.map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}
+          </select>
+        </div>
         <nav>
           {sessions.map((s) => (
             <button key={s.id} className={`session ${s.id === current ? "active" : ""}`}
               onClick={() => { setCurrent(s.id); setShowList(false); }}>
               <span className={`dot ${s.status}`} />
-              <span className="session-title">{s.title}</span>
+              <span className="session-text">
+                <span className="session-title">{s.title}</span>
+                {(s.project || s.job) && <span className="session-sub">{[s.project, s.job && "scheduled"].filter(Boolean).join(" · ")}</span>}
+              </span>
             </button>
           ))}
         </nav>
-        <button className="ghost settings-btn" onClick={() => setShowSettings(true)}>Settings</button>
+        <div className="side-row">
+          <button className="ghost" onClick={() => { setShowProjects(true); setShowList(false); }}>Projects</button>
+          <button className="ghost" onClick={() => { setShowJobs(true); setShowList(false); }}>Jobs</button>
+        </div>
+        <button className="ghost settings-btn" onClick={() => { setShowSettings(true); setShowList(false); }}>Settings</button>
       </aside>
 
       <main>
         <header>
           <button className="ghost menu" onClick={() => setShowList(!showList)} aria-label="Chats">☰</button>
-          <div className="title" title={title}>{title}</div>
+          <div className="title" title={title}>{title}{headerProject && <span className="project-tag">{headerProject}</span>}</div>
+          {meta && !meta.unattended && (
+            <select className="mode-select" value={meta.mode || info?.approval_mode || "full"} onChange={(e) => changeMode(e.target.value)}
+              aria-label="What Jarvis may do in this chat" title={MODE_NAMES[meta.mode || "full"]}>
+              <option value="full">Full access</option>
+              <option value="ask">Ask first</option>
+              <option value="read">Read only</option>
+            </select>
+          )}
           <button className={`ghost ear ${listening ? "on" : ""}`} onClick={toggleHandsFree}
             title={listening ? "Stop listening" : `Listen for “${prefs.wakeWord}”`}>
             {listening ? "◉" : "◎"}
           </button>
         </header>
 
-        <Chat timeline={timeline} empty={
+        <Chat timeline={timeline} onApprove={answerApproval} empty={
           <div className="welcome">
             <div className={`orb big ${listening ? "pulse" : ""}`} />
-            <h1>How can I help?</h1>
+            <h1>{newProject ? `${newProject}: how can I help?` : "How can I help?"}</h1>
             <p>Type below, hold the mic to talk, or turn on listening and say “{prefs.wakeWord}”.</p>
           </div>
         } />
@@ -319,7 +391,7 @@ export default function App() {
           <textarea
             rows={1}
             value={draft}
-            placeholder={running ? "Working… you can type the next message" : "Message Jarvis"}
+            placeholder={waiting ? "Answer the approval above to continue" : running ? "Working… you can type the next message" : "Message Jarvis"}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -336,6 +408,13 @@ export default function App() {
         </form>
       </main>
 
+      {showProjects && (
+        <ProjectsPanel onClose={() => setShowProjects(false)} onChanged={() => refreshProjects().catch(() => {})} onStart={startIn} />
+      )}
+      {showJobs && (
+        <JobsPanel onClose={() => { setShowJobs(false); refreshSessions().catch(() => {}); }}
+          onOpenSession={(id) => { refreshSessions().catch(() => {}); setCurrent(id); setShowJobs(false); setShowList(false); }} />
+      )}
       {showSettings && (
         <SettingsPanel prefs={prefs} setPrefs={setPrefs} voice={voice} info={info}
           onClose={() => setShowSettings(false)}

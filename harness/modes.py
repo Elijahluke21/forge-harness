@@ -108,7 +108,7 @@ class ApprovalPolicy:
         if admin:
             return Decision("ask", admin)
         if self.mode == "ask" and changes:
-            return Decision("ask", "ask mode: every change is confirmed")
+            return Decision("ask", "makes a change, and this chat is in ask mode")
         return Decision("allow")
 
     async def check(self, name: str, inputs: dict) -> str | None:

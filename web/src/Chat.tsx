@@ -50,7 +50,43 @@ function ToolRow({ item }: { item: Extract<Item, { kind: "tool" }> }) {
   );
 }
 
-function ItemView({ item }: { item: Item }) {
+const APPROVAL_DONE: Record<string, string> = {
+  allowed: "You allowed this.",
+  denied: "You said no, so it didn't run.",
+  timeout: "Nobody answered in time, so it didn't run.",
+  closed: "The turn ended before this was answered.",
+};
+
+function ApprovalCard({ item, onAnswer }: { item: Extract<Item, { kind: "approval" }>; onAnswer?: (id: string, allow: boolean) => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const waiting = item.state === "waiting";
+  const answer = async (allow: boolean) => {
+    if (!onAnswer) return;
+    setBusy(true);
+    try {
+      await onAnswer(item.id, allow);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className={`approval ${item.state}`} role={waiting ? "alertdialog" : undefined}>
+      <div className="approval-head">{waiting ? "Jarvis needs your OK" : "Approval"}</div>
+      <div className="approval-why">This step {item.reason}.</div>
+      <pre className="approval-what">{item.tool}: {prettyInput(item.input)}</pre>
+      {waiting ? (
+        <div className="approval-actions">
+          <button className="ghost" disabled={busy} onClick={() => answer(false)}>Don't run it</button>
+          <button disabled={busy} onClick={() => answer(true)}>Allow</button>
+        </div>
+      ) : (
+        <div className="approval-done">{APPROVAL_DONE[item.state]}</div>
+      )}
+    </div>
+  );
+}
+
+function ItemView({ item, onApprove }: { item: Item; onApprove?: (id: string, allow: boolean) => Promise<void> }) {
   switch (item.kind) {
     case "user":
       return <div className="msg user">{item.text}</div>;
@@ -72,10 +108,14 @@ function ItemView({ item }: { item: Item }) {
       );
     case "note":
       return <div className={`note ${item.tone}`}>{item.text}</div>;
+    case "approval":
+      return <ApprovalCard item={item} onAnswer={onApprove} />;
   }
 }
 
-export function Chat({ timeline, empty }: { timeline: Timeline; empty: React.ReactNode }) {
+export function Chat({ timeline, empty, onApprove }: {
+  timeline: Timeline; empty: React.ReactNode; onApprove?: (id: string, allow: boolean) => Promise<void>;
+}) {
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
     // braces matter: newer browsers return a promise from scrollIntoView,
@@ -86,7 +126,7 @@ export function Chat({ timeline, empty }: { timeline: Timeline; empty: React.Rea
   return (
     <div className="chat">
       {timeline.items.map((it) => (
-        <ItemView key={`${it.kind}-${it.seq}`} item={it} />
+        <ItemView key={`${it.kind}-${it.seq}`} item={it} onApprove={onApprove} />
       ))}
       {timeline.status === "running" && (
         <div className="working">

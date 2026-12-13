@@ -13,6 +13,7 @@ Forge command line.
   forge serve                             run the engine for the web app and other
                                           terminals (needs the server extra)
   forge sessions | attach <id> | send <id|new> "text"
+  forge approve <session> <approval> yes|no | projects | jobs [run <id>]
                                           use a running `forge serve`
 """
 
@@ -79,11 +80,22 @@ def _parser() -> argparse.ArgumentParser:
     snd = sub.add_parser("send", help="send a message to a session and follow the turn")
     snd.add_argument("session", help="session id, or 'new'")
     snd.add_argument("text")
+    snd.add_argument("--project", default="", help="start a new session in this project")
+
+    apr = sub.add_parser("approve", help="answer a step waiting for approval on the server")
+    apr.add_argument("session")
+    apr.add_argument("approval")
+    apr.add_argument("answer", choices=["yes", "no"])
+
+    sub.add_parser("projects", help="list projects on the running server")
+    jb = sub.add_parser("jobs", help="list scheduled jobs, or run one now")
+    jb.add_argument("action", nargs="?", choices=["run"])
+    jb.add_argument("job", nargs="?")
     return p
 
 
 def _run_remote(args) -> int:
-    from harness.remote import Remote, RemoteError, follow, print_sessions
+    from harness.remote import Remote, RemoteError, follow, print_jobs, print_sessions
 
     remote = Remote.from_config(load_config())
     try:
@@ -96,10 +108,25 @@ def _run_remote(args) -> int:
         elif args.command == "send":
             sid = args.session
             if sid == "new":
-                sid = remote.create()["id"]
+                sid = remote.create(project=args.project)["id"]
                 console.print(Text(f"session {sid}", style="dim"))
             accepted = remote.send(sid, args.text)
             follow(remote, sid, after=accepted["after"] - 2, until_idle=True)
+        elif args.command == "approve":
+            remote.approve(args.session, args.approval, args.answer == "yes")
+            console.print(Text("answered", style="dim"))
+        elif args.command == "projects":
+            for proj in remote.projects() or []:
+                console.print(proj["name"])
+        elif args.command == "jobs":
+            if args.action == "run":
+                if not args.job:
+                    console.print(Text("[forge] say which job: forge jobs run <id>", style="red"))
+                    return 2
+                r = remote.run_job(args.job)
+                console.print(Text(f"started · session {r.get('session') or '(starting)'}", style="dim"))
+            else:
+                print_jobs(remote.jobs())
     except RemoteError as exc:
         console.print(Text(f"[forge] {exc}", style="red"))
         return 1
@@ -324,7 +351,7 @@ def cli(argv: list[str] | None = None) -> None:
             from harness.server import serve
             serve(load_config(), host=args.host, port=args.port)
             return
-        if args.command in ("sessions", "attach", "send"):
+        if args.command in ("sessions", "attach", "send", "approve", "projects", "jobs"):
             sys.exit(_run_remote(args))
         if args.command == "exec":
             sys.exit(asyncio.run(_run_exec(args)))
