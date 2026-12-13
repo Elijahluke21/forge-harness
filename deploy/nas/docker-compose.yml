@@ -10,7 +10,9 @@ services:
     restart: unless-stopped
     env_file: .env
     ports:
-      - "8787:8787"          # reach it over Tailscale at http://<nas>:8787
+      # Only the NAS itself can reach this port. Everyone else comes in through
+      # Tailscale Serve: tailscale serve --bg --https=8443 http://localhost:8787
+      - "127.0.0.1:8787:8787"
     volumes:
       - ./data:/data                       # config.yaml, memory, sessions
       - /mnt/user/projects:/projects       # Unraid share for projects and repos; change to yours
