@@ -80,7 +80,15 @@ class ForgeConfig:
     # Paths
     memory_path:      str   = str(Path.home() / ".forge" / "memory.json")
 
-    # Permissions — tools that require user confirmation before running
+    # Approval mode (harness.modes): full (default; asks only for security and
+    # admin steps), ask (confirms every change) or read (read-only).
+    approval_mode:    str   = "full"
+
+    # Project instructions file read from the workspace (like CLAUDE.md or
+    # AGENTS.md); also ~/.forge/FORGE.md for instructions that apply everywhere.
+    instructions_file: str  = "FORGE.md"
+
+    # Permissions — tools that always need a y/N, whatever the mode
     require_confirm:  list[str] = field(default_factory=list)
 
     # Hooks — shell commands run before/after every tool call

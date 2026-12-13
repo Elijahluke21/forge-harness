@@ -1,3 +1,4 @@
+import difflib
 import os
 import tempfile
 
@@ -5,6 +6,23 @@ from harness.tools.registry import ToolRegistry
 from harness.tools.workspace import OutsideWorkspace, Workspace
 
 MAX_READ_CHARS = 8_000
+MAX_DIFF_LINES = 40
+
+
+def short_diff(before: str, after: str, path: str) -> str:
+    """Unified diff of a change, cut to MAX_DIFF_LINES so it stays cheap."""
+    lines = list(difflib.unified_diff(
+        before.splitlines(), after.splitlines(),
+        fromfile=f"a/{path}", tofile=f"b/{path}", n=1, lineterm="",
+    ))
+    if not lines:
+        return ""
+    added = sum(1 for l in lines if l.startswith("+") and not l.startswith("+++"))
+    removed = sum(1 for l in lines if l.startswith("-") and not l.startswith("---"))
+    body = lines[2:]
+    if len(body) > MAX_DIFF_LINES:
+        body = body[:MAX_DIFF_LINES] + [f"... {len(lines) - 2 - MAX_DIFF_LINES} more diff lines"]
+    return f"+{added} -{removed}\n" + "\n".join(body)
 
 
 def _atomic_write(path: str, content: str) -> None:
@@ -60,8 +78,15 @@ def register(registry: ToolRegistry, workspace: Workspace | None = None) -> None
     async def _write_file(path: str, content: str) -> str:
         try:
             resolved = ws.resolve(path)
+            before = None
+            if os.path.isfile(resolved):
+                with open(resolved, "r", encoding="utf-8", errors="replace") as f:
+                    before = f.read()
             _atomic_write(str(resolved), content)
-            return f"wrote {len(content)} chars to {resolved}"
+            if before is None:
+                return f"wrote {len(content)} chars to {resolved} (new file, {len(content.splitlines())} lines)"
+            diff = short_diff(before, content, path)
+            return f"wrote {len(content)} chars to {resolved}" + (f"\n{diff}" if diff else " (no change)")
         except OutsideWorkspace as e:
             return f"[error] {e}"
         except OSError as e:
@@ -94,7 +119,9 @@ def register(registry: ToolRegistry, workspace: Workspace | None = None) -> None
             _atomic_write(str(resolved), updated)
         except OSError as e:
             return f"[error] could not write {path}: {e}"
-        return f"edited {resolved} ({count if replace_all else 1} replacement{'s' if replace_all and count > 1 else ''})"
+        diff = short_diff(content, updated, path)
+        return (f"edited {resolved} ({count if replace_all else 1} replacement"
+                f"{'s' if replace_all and count > 1 else ''})" + (f"\n{diff}" if diff else ""))
 
     registry.register(
         name="read_file",

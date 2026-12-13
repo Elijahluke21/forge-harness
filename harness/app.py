@@ -17,7 +17,8 @@ from harness.memory import tools as memory_tools
 from harness.memory.store import MemoryStore
 from harness.planning import make_plan_tool
 from harness.router import ModelRouter
-from harness.prompt import build_system_prompt
+from harness.modes import ApprovalPolicy
+from harness.prompt import build_system_prompt, load_project_instructions
 from harness.session import ResultCache, SessionStats
 from harness.tools import bash, files
 from harness.tools.registry import ToolRegistry
@@ -46,6 +47,7 @@ class Forge:
     workspace: Workspace
     escalation_client: BaseClient | None = None
     router: ModelRouter | None = None
+    policy: ApprovalPolicy | None = None
 
 
 def make_budget(cfg: ForgeConfig) -> RunBudget | None:
@@ -80,11 +82,16 @@ def build_forge(
     confirm_fn=None,
     budget: RunBudget | None = None,
     router: ModelRouter | None = None,
+    ask_fn=None,
+    approval_mode: str | None = None,
 ) -> Forge:
     """
     Pass `client` to use one model for everything (tests, scripts). Otherwise
     jobs are routed by `cfg.models` through a shared request gate; pass the
     same `router` to several builds (the server does) so they share the gate.
+
+    `ask_fn(name, inputs, reason)` answers the approval mode's questions;
+    without one (server, `forge exec`) those steps are refused with a message.
     """
     ws = Workspace(workspace or cfg.workspace or None)
     if client is None:
@@ -114,10 +121,13 @@ def build_forge(
     files.register(orch_registry, ws)
     memory_tools.register(orch_registry, store)
 
+    instructions = load_project_instructions(ws.cwd, cfg.instructions_file)
     orchestrator = Agent(
         client=client,
         registry=orch_registry,
-        system=build_system_prompt(extra=ORCHESTRATOR_GUIDANCE, cwd=str(ws.cwd)),
+        system=build_system_prompt(extra=ORCHESTRATOR_GUIDANCE, cwd=str(ws.cwd),
+                                   instructions=instructions),
+        instructions=instructions,
         max_tokens=cfg.max_tokens,
         max_iterations=cfg.max_iterations,
         max_depth=cfg.max_depth,
@@ -132,7 +142,9 @@ def build_forge(
     orch_registry.add(make_plan_tool(planner_client, store, stats))
     orch_registry.add(make_spawn_tool(orchestrator, worker_registry))
 
+    policy = ApprovalPolicy(mode=approval_mode or cfg.approval_mode, ask_fn=ask_fn)
     for reg in (orch_registry, worker_registry):
+        reg.set_policy(policy)
         if cfg.require_confirm and confirm_fn:
             reg.set_permissions(cfg.require_confirm, confirm_fn)
         if cfg.hooks:
@@ -142,4 +154,4 @@ def build_forge(
     if cfg.escalation_backend and cfg.escalation_model:
         escalation = make_client(backend=cfg.escalation_backend, model=cfg.escalation_model)
 
-    return Forge(cfg, client, orchestrator, worker_registry, ws, escalation, router)
+    return Forge(cfg, client, orchestrator, worker_registry, ws, escalation, router, policy)

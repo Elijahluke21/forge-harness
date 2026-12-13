@@ -35,6 +35,7 @@ class ToolRegistry:
         # Tool calls run in parallel; without a lock two y/N prompts interleave.
         self._confirm_lock = asyncio.Lock()
         self._hooks: list[dict] = []
+        self.policy = None   # harness.modes.ApprovalPolicy, shared by subsets
 
     # ------------------------------------------------------------------
     # Registration
@@ -74,6 +75,10 @@ class ToolRegistry:
     # ------------------------------------------------------------------
     # Hooks  (6.4)
     # ------------------------------------------------------------------
+
+    def set_policy(self, policy) -> None:
+        """Approval mode for every tool call (see harness.modes)."""
+        self.policy = policy
 
     def set_hooks(self, hooks: list[dict]) -> None:
         """
@@ -130,6 +135,7 @@ class ToolRegistry:
         scoped._confirm_fn = self._confirm_fn
         scoped._confirm_lock = self._confirm_lock
         scoped._hooks = self._hooks
+        scoped.policy = self.policy
         return scoped
 
     # ------------------------------------------------------------------
@@ -143,6 +149,12 @@ class ToolRegistry:
 
         if not isinstance(inputs, dict):
             return f"[error] tool '{name}' expects a JSON object of arguments, got {type(inputs).__name__}"
+
+        if self.policy is not None:
+            async with self._confirm_lock:
+                refusal = await self.policy.check(name, inputs)
+            if refusal is not None:
+                return refusal
 
         if name in self._require_confirm and self._confirm_fn is not None:
             async with self._confirm_lock:
