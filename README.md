@@ -32,6 +32,16 @@ Forge reads `FORGE.md` from the project (or the nearest parent up to the git
 root; `AGENTS.md` or `CLAUDE.md` if there is no `FORGE.md`) and
 `~/.forge/FORGE.md` for rules that apply everywhere. `/init` creates one.
 
+## Web app
+
+`web/` is the Jarvis web app (React): chats, tool calls with diffs, stop,
+push-to-talk, hands-free listening for a wake word you choose, and answers
+read aloud in a voice you pick (Kokoro's British voices first). Speech goes
+through the gateway's `stt` and `tts` models on the Orin.
+
+    cd web && npm install && npm run build   # then `forge serve` hosts it at /
+    cd web && npm run dev                    # live-reload against a local forge serve
+
 ## Engine server
 
 `forge serve` runs the engine that terminals and the web app connect to;

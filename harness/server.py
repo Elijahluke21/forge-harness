@@ -11,6 +11,11 @@
     GET  /api/sessions/{id}/events?after=N   events after N as JSON
     GET  /api/sessions/{id}/stream?after=N   the same as Server-Sent Events, live;
                                              &until_idle=1 closes after the turn ends
+    PATCH /api/sessions/{id}                 {"title"} -> meta
+    GET  /api/voice                          voice settings and voices
+    POST /api/voice/transcribe               raw audio body -> {"text"}
+    POST /api/voice/speak                    {"text", "voice"?} -> audio/mpeg
+    GET  /                                   the web app, when it is built
 
 Access: when the env var named by `server_token_env` (FORGE_SERVER_TOKEN by
 default) is set, every /api call needs `Authorization: Bearer <token>`, or
@@ -24,16 +29,26 @@ import hmac
 import json
 import os
 from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
 
 from harness.service import SessionBusy, SessionManager
+from harness.voice import Voice, VoiceError
 
 try:
     from fastapi import Depends, FastAPI, HTTPException, Request
-    from fastapi.responses import JSONResponse, StreamingResponse
+    from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
+    from fastapi.staticfiles import StaticFiles
 except ImportError as exc:  # pragma: no cover - exercised only without the extra
     raise ImportError("forge serve needs the server extra: pip install 'forge-harness[server]'") from exc
 
 KEEPALIVE_SECONDS = 15
+PACKAGED_WEB = Path(__file__).parent / "web"
+
+NO_WEB_PAGE = """<!doctype html><meta charset=utf-8><title>Forge</title>
+<body style="font-family:system-ui;background:#0b1220;color:#d8e6f3;padding:3rem">
+<h1>Forge engine is running</h1>
+<p>The web app isn't built in this install. Build it with
+<code>cd web &amp;&amp; npm install &amp;&amp; npm run build</code>, or use the Docker image.</p>"""
 
 
 def _version() -> str:
@@ -43,7 +58,8 @@ def _version() -> str:
         return "dev"
 
 
-def create_app(manager: SessionManager, token: str | None = None) -> FastAPI:
+def create_app(manager: SessionManager, token: str | None = None,
+               voice: Voice | None = None, web_dir: str | Path | None = None) -> FastAPI:
     @contextlib.asynccontextmanager
     async def lifespan(_app):
         yield
@@ -51,6 +67,7 @@ def create_app(manager: SessionManager, token: str | None = None) -> FastAPI:
 
     app = FastAPI(title="Forge", version=_version(), lifespan=lifespan)
     app.state.manager = manager
+    voice = voice or Voice(manager.cfg)
 
     def auth(request: Request) -> None:
         if not token:
@@ -87,6 +104,39 @@ def create_app(manager: SessionManager, token: str | None = None) -> FastAPI:
     @app.get("/api/sessions/{sid}", dependencies=[Depends(auth)])
     def get_session(sid: str):
         return meta_or_404(sid)
+
+    @app.patch("/api/sessions/{sid}", dependencies=[Depends(auth)])
+    async def rename_session(sid: str, request: Request):
+        meta_or_404(sid)
+        title = " ".join(str((await _json(request)).get("title", "")).split())[:200]
+        if not title:
+            raise HTTPException(status_code=400, detail="title is required")
+        return manager.store.update_meta(sid, title=title)
+
+    @app.get("/api/voice", dependencies=[Depends(auth)])
+    def voice_settings():
+        return voice.settings()
+
+    @app.post("/api/voice/transcribe", dependencies=[Depends(auth)])
+    async def transcribe(request: Request):
+        audio = await request.body()
+        try:
+            return {"text": await voice.transcribe(audio, request.headers.get("content-type", ""))}
+        except VoiceError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from None
+        except Exception as exc:  # gateway down, timeout
+            raise HTTPException(status_code=502, detail=f"speech service unreachable: {type(exc).__name__}") from None
+
+    @app.post("/api/voice/speak", dependencies=[Depends(auth)])
+    async def speak(request: Request):
+        body = await _json(request)
+        try:
+            audio = await voice.speak(str(body.get("text", "")), body.get("voice") or None)
+        except VoiceError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from None
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"speech service unreachable: {type(exc).__name__}") from None
+        return Response(content=audio, media_type="audio/mpeg")
 
     @app.post("/api/sessions/{sid}/messages", dependencies=[Depends(auth)], status_code=202)
     async def send_message(sid: str, request: Request):
@@ -147,6 +197,15 @@ def create_app(manager: SessionManager, token: str | None = None) -> FastAPI:
         return StreamingResponse(gen(), media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
+    web = Path(web_dir).expanduser() if web_dir else PACKAGED_WEB
+    if (web / "index.html").is_file():
+        # The page itself is public; everything it does goes through /api and the token.
+        app.mount("/", StaticFiles(directory=str(web), html=True), name="web")
+    else:
+        @app.get("/", include_in_schema=False)
+        def no_web():
+            return HTMLResponse(NO_WEB_PAGE)
+
     return app
 
 
@@ -175,5 +234,5 @@ def serve(cfg, host: str | None = None, port: int | None = None) -> None:
     if host not in ("127.0.0.1", "localhost", "::1") and not token:
         print(f"[forge] warning: serving on {host} with no token; anyone who can reach it can "
               f"run commands. Set {cfg.server_token_env} or keep it inside Tailscale.")
-    app = create_app(SessionManager(cfg), token=token)
+    app = create_app(SessionManager(cfg), token=token, web_dir=cfg.web_dir or None)
     uvicorn.run(app, host=host, port=port or cfg.server_port, log_level="info")

@@ -16,6 +16,13 @@ web app talk to the engine.
    your projects and repos.
 5. `docker compose up -d --build`, then check `http://<nas>:8787/api/health`.
 
+Open the Jarvis web app at `http://<nas>:8787` and enter the token.
+
+**Voice needs https.** Browsers only allow the microphone on secure pages, so
+put the engine behind Tailscale Serve on the NAS (the same way Open WebUI is
+served from the Orin), for example `tailscale serve --bg --https=8443 http://localhost:8787`,
+then open `https://<nas>.<tailnet>.ts.net:8443`. Typing works over plain http.
+
 From any machine on the tailnet:
 
     export FORGE_SERVER_TOKEN=...          # same token as the NAS
