@@ -31,3 +31,8 @@ forge_checkpoint.json
 .env
 *.env
 .env
+
+# Web app: built into the package by `npm run build` (or the Docker image)
+harness/web/
+web/node_modules/
+web/*.tsbuildinfo

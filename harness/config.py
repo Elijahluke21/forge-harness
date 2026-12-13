@@ -52,6 +52,14 @@ class ForgeConfig:
     # required (only safe on 127.0.0.1 or inside Tailscale).
     server_token_env: str   = "FORGE_SERVER_TOKEN"
     sessions_dir:     str   = str(Path.home() / ".forge" / "sessions")
+    # Built web app to serve at / (default: the copy packaged with Forge)
+    web_dir:          str   = ""
+
+    # Voice (web app), through the gateway's speech aliases
+    voice_stt_model:  str   = "stt"
+    voice_tts_model:  str   = "tts"
+    voice_name:       str   = "bm_george"   # British male Kokoro voice
+    wake_word:        str   = "jarvis"      # each person can change it in the app
 
     # Optional stronger model the autopilot escalates planning to when stuck
     escalation_backend: str = ""
