@@ -12,6 +12,9 @@ from harness.text import strip_think
 CONTEXT_WINDOWS = {
     "qwen3.6:27b": 32_768,
     "qwen3.8:27b": 32_768,
+    # LiteLLM aliases on the Orin (Qwen3.6-35B-A3B served with a 128K context)
+    "main": 131_072,
+    "main-fast": 131_072,
     "claude-sonnet-4-6": 200_000,
     "claude-opus-4-7": 200_000,
     "claude-haiku-4-5": 200_000,

@@ -5,11 +5,14 @@ Forge command line.
   forge run "goal" --checks checks.yaml   unattended autopilot: works until every
                                           check passes, the run stalls, or the
                                           budget is spent
+  forge doctor                            check the model server: settings, key,
+                                          model list and one short reply
 """
 
 import argparse
 import asyncio
 import sys
+import time
 from pathlib import Path
 
 from rich.console import Console
@@ -18,7 +21,8 @@ from rich.text import Text
 from harness.app import build_forge
 from harness.autopilot import Autopilot, AutopilotConfig
 from harness.checks import load_checks
-from harness.config import load_config
+from harness.client import OpenAICompatClient, make_client
+from harness.config import ConfigError, load_config, resolve_api_key
 
 console = Console()
 
@@ -35,7 +39,67 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--stall-rounds", type=int, help="rounds without progress before stopping")
     run.add_argument("--max-minutes", type=float, help="wall-clock budget for the whole run")
     run.add_argument("--max-tokens", type=int, help="token budget for the whole run")
+
+    doc = sub.add_parser("doctor", help="check that Forge can reach its model server")
+    doc.add_argument("--model", help="model to test (default: the configured model)")
     return p
+
+
+async def _run_doctor(args) -> int:
+    """
+    Answers "can Forge talk to the model?" before a long run finds out the hard
+    way. Prints settings, never the key.
+    """
+    cfg = load_config()
+    model = args.model or cfg.model
+    console.print(Text("Forge doctor", style="bold cyan"))
+    console.print(f"  backend      {cfg.backend}")
+    console.print(f"  base_url     {cfg.base_url or '(backend default)'}")
+    console.print(f"  model        {model}")
+    console.print(f"  context      {cfg.context_window:,} tokens")
+
+    try:
+        api_key = resolve_api_key(cfg)
+    except ConfigError as exc:
+        console.print(Text(f"  key          {exc}", style="red"))
+        return 1
+    if cfg.api_key_env:
+        console.print(f"  key          read from ${cfg.api_key_env}")
+    else:
+        console.print("  key          none configured (fine for Ollama)")
+
+    try:
+        client = make_client(backend=cfg.backend, model=model, base_url=cfg.base_url, api_key=api_key)
+    except (ValueError, KeyError) as exc:
+        console.print(Text(f"  client       {exc}", style="red"))
+        return 1
+
+    if isinstance(client, OpenAICompatClient):
+        console.print(f"  endpoint     {client.base_url}")
+        try:
+            names = await client.list_models()
+        except Exception as exc:  # network, 401, wrong URL: report and stop
+            console.print(Text(f"  models       could not list models: {exc}", style="red"))
+            return 1
+        console.print(f"  models       {', '.join(names) or '(none)'}")
+        if model not in names:
+            console.print(Text(f"  warning      {model!r} is not in that list", style="yellow"))
+
+    started = time.monotonic()
+    try:
+        resp = await client.send(
+            messages=[{"role": "user", "content": "Reply with the single word: ready"}],
+            max_tokens=512,
+        )
+    except Exception as exc:
+        console.print(Text(f"  reply        failed: {exc}", style="red"))
+        return 1
+    from harness.text import strip_think
+    answer = strip_think(resp.text).strip()[:80] or "(empty)"
+    console.print(f"  reply        {answer!r} in {time.monotonic() - started:.1f}s "
+                  f"({resp.input_tokens} in, {resp.output_tokens} out)")
+    console.print(Text("  ok", style="bold green"))
+    return 0
 
 
 def _on_event(kind: str, data: dict) -> None:
@@ -102,9 +166,15 @@ async def _run_repl() -> None:
 
 def cli(argv: list[str] | None = None) -> None:
     args = _parser().parse_args(argv)
-    if args.command == "run":
-        sys.exit(asyncio.run(_run_autopilot(args)))
-    asyncio.run(_run_repl())
+    try:
+        if args.command == "run":
+            sys.exit(asyncio.run(_run_autopilot(args)))
+        if args.command == "doctor":
+            sys.exit(asyncio.run(_run_doctor(args)))
+        asyncio.run(_run_repl())
+    except ConfigError as exc:
+        console.print(Text(f"[forge] {exc}", style="red"))
+        sys.exit(2)
 
 
 if __name__ == "__main__":
