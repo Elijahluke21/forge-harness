@@ -1,7 +1,10 @@
 """
 Forge command line.
 
-  forge                                   interactive REPL (as before)
+  forge [-c] [--mode full|ask|read]       interactive REPL; -c continues the last
+                                          conversation in this folder
+  forge resume [id]                       continue a saved conversation
+  forge exec "task" [--json]              one task, no questions, answer on stdout
   forge run "goal" --checks checks.yaml   unattended autopilot: works until every
                                           check passes, the run stalls, or the
                                           budget is spent
@@ -27,13 +30,29 @@ from harness.autopilot import Autopilot, AutopilotConfig
 from harness.checks import load_checks
 from harness.client import OpenAICompatClient, make_client
 from harness.config import ConfigError, load_config, resolve_api_key
+from harness.modes import MODES
 
 console = Console()
 
 
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="forge", description="Forge agent harness")
+    p.add_argument("-c", "--continue", dest="cont", action="store_true",
+                   help="continue the last conversation in this folder")
+    p.add_argument("--mode", choices=MODES, help="approval mode (default: config, full)")
+    p.add_argument("--workspace", dest="top_workspace", help="folder Forge works in (default: cwd)")
     sub = p.add_subparsers(dest="command")
+
+    res = sub.add_parser("resume", help="continue a saved conversation")
+    res.add_argument("session", nargs="?", help="session id (default: the last one in this folder)")
+
+    ex = sub.add_parser("exec", help="run one task without questions and print the answer")
+    ex.add_argument("prompt", help="the task, @path to read it from a file, or - for stdin")
+    ex.add_argument("--mode", dest="exec_mode", choices=MODES,
+                    help="approval mode; security and admin steps are refused, never asked")
+    ex.add_argument("--workspace", help="folder Forge works in (default: cwd)")
+    ex.add_argument("--resume", help="continue this session id, or 'last'")
+    ex.add_argument("--json", action="store_true", help="print a JSON result instead of plain text")
 
     run = sub.add_parser("run", help="run a goal unattended until its acceptance checks pass")
     run.add_argument("goal", help="what to build or fix (or @path to read it from a file)")
@@ -205,12 +224,93 @@ async def _run_autopilot(args) -> int:
     return 0 if result.status == "done" else 1
 
 
-async def _run_repl() -> None:
+async def _run_repl(args) -> int:
+    from harness.local import LocalSession
+    from harness.ui.commands import ReplContext, ask_approval
     from harness.ui.repl import confirm_tool, on_spawn, on_tool, repl
 
     cfg = load_config()
-    forge = build_forge(cfg, on_tool_call=on_tool, on_spawn=on_spawn, confirm_fn=confirm_tool)
-    await repl(forge.orchestrator, stream=cfg.stream)
+    forge = build_forge(cfg, workspace=args.top_workspace, on_tool_call=on_tool, on_spawn=on_spawn,
+                        confirm_fn=confirm_tool, ask_fn=ask_approval, approval_mode=args.mode)
+    workspace = str(forge.workspace.cwd)
+    resume = None
+    if args.command == "resume":
+        resume = args.session or "last"
+    elif args.cont:
+        resume = "last"
+    try:
+        session = LocalSession.open(cfg.sessions_dir, workspace, resume=resume)
+    except KeyError as exc:
+        console.print(Text(f"[forge] {exc.args[0]}", style="red"))
+        return 1
+    forge.orchestrator.messages.extend(session.load())
+    ctx = ReplContext(policy=forge.policy, workspace=workspace, session=session)
+    await repl(forge.orchestrator, stream=cfg.stream, ctx=ctx)
+    return 0
+
+
+async def _run_exec(args) -> int:
+    """
+    One task, start to finish, nobody to ask: security and admin steps are
+    refused and the model says what it needed. Progress goes to stderr, the
+    answer to stdout, so `forge exec ... > answer.md` works.
+    """
+    import json
+
+    from harness.budget import HarnessAbort
+    from harness.local import LocalSession
+    from harness.service import _drop_unfinished_turn
+    from harness.text import strip_think
+
+    err = Console(stderr=True)
+    prompt = args.prompt
+    if prompt == "-":
+        prompt = sys.stdin.read()
+    elif prompt.startswith("@"):
+        prompt = Path(prompt[1:]).read_text(encoding="utf-8")
+    if not prompt.strip():
+        err.print(Text("[forge] the task is empty", style="red"))
+        return 2
+
+    def on_tool(name, inputs, result, depth=0):
+        first = (result or "").strip().splitlines()[0][:100] if (result or "").strip() else ""
+        err.print(Text(f"{'  ' * depth}⚙ {name} → {first}", style="dim"), highlight=False)
+
+    def on_spawn(ev):
+        if ev.kind == "start":
+            err.print(Text(f"{'  ' * ev.depth}⬡ {ev.role or 'agent'}: {ev.task[:80]}", style="dim"),
+                      highlight=False)
+
+    cfg = load_config()
+    forge = build_forge(cfg, workspace=args.workspace or args.top_workspace, on_tool_call=on_tool,
+                        on_spawn=on_spawn, approval_mode=args.exec_mode or args.mode)
+    agent = forge.orchestrator
+    try:
+        session = LocalSession.open(cfg.sessions_dir, str(forge.workspace.cwd), resume=args.resume)
+    except KeyError as exc:
+        err.print(Text(f"[forge] {exc.args[0]}", style="red"))
+        return 1
+    agent.messages.extend(session.load())
+
+    status, answer = "done", ""
+    try:
+        answer = strip_think(await agent.run(prompt)).strip()
+    except HarnessAbort as exc:
+        status, answer = "stopped", str(exc)
+        _drop_unfinished_turn(agent)
+    session.save(agent.messages)
+
+    stats = agent.session_stats
+    tokens = stats.total_tokens if stats else 0
+    if args.json:
+        print(json.dumps({"status": status, "answer": answer, "session": session.sid,
+                          "tokens": tokens, "tool_calls": stats.tool_calls if stats else 0}))
+    elif status == "done":
+        print(answer)
+    else:
+        err.print(Text(f"stopped: {answer}", style="red"))
+    err.print(Text(f"session {session.sid} · {tokens:,} tokens · forge resume {session.sid}", style="dim"))
+    return 0 if status == "done" else 1
 
 
 def cli(argv: list[str] | None = None) -> None:
@@ -226,7 +326,9 @@ def cli(argv: list[str] | None = None) -> None:
             return
         if args.command in ("sessions", "attach", "send"):
             sys.exit(_run_remote(args))
-        asyncio.run(_run_repl())
+        if args.command == "exec":
+            sys.exit(asyncio.run(_run_exec(args)))
+        sys.exit(asyncio.run(_run_repl(args)))
     except ConfigError as exc:
         console.print(Text(f"[forge] {exc}", style="red"))
         sys.exit(2)

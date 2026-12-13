@@ -13,6 +13,7 @@ from harness.agent import Agent, SpawnEvent
 from harness.budget import HarnessAbort
 from harness.context import checkpoint
 from harness.memory.distill import distill
+from harness.ui import commands as phase3
 
 console = Console()
 
@@ -30,6 +31,7 @@ COMMANDS = {
     "/export [md|json]":  "Export conversation to file.",
     "/help":              "Show this help.",
 }
+COMMANDS.update(phase3.HELP)
 
 BANNER = """
 ███████╗ ██████╗ ██████╗  ██████╗ ███████╗
@@ -130,6 +132,8 @@ def on_tool(name: str, inputs: dict, result: str, depth: int = 0) -> None:
     arg_str = ", ".join(f"{k}={repr(str(v)[:36])}" for k, v in inputs.items())
     style = "dim cyan" if depth == 0 else "dim magenta"
     console.print(Text(f"{indent}⚙  {name}({arg_str}) → {summary}", style=style))
+    if name in ("edit_file", "write_file") and "\n" in result and not result.startswith("[error]"):
+        phase3.print_diff(result.split("\n", 1)[1])
 
 
 def on_spawn(event: SpawnEvent) -> None:
@@ -315,10 +319,18 @@ def _drop_unfinished_turn(agent: Agent) -> None:
 # Main REPL
 # ---------------------------------------------------------------------------
 
-async def repl(agent: Agent, stream: bool = True) -> None:
+async def repl(agent: Agent, stream: bool = True, ctx: "phase3.ReplContext | None" = None) -> None:
     # Hooks and permissions are configured on the tool registries (harness.app),
     # so they apply to sub-agents too — not just the orchestrator.
     _print_banner(agent)
+    if ctx and ctx.policy:
+        console.print(f"  [dim]mode {ctx.policy.mode} · /mode to change"
+                      + (f" · resumed {ctx.session.sid} ({len(agent.messages)} messages)"
+                         if ctx.session and ctx.session.sid else "") + "[/dim]\n")
+
+    def save() -> None:
+        if ctx and ctx.session:
+            ctx.session.save(agent.messages)
 
     while True:
         try:
@@ -336,6 +348,13 @@ async def repl(agent: Agent, stream: bool = True) -> None:
         user_input = user_input.strip()
         if not user_input:
             continue
+
+        if user_input.startswith("/") and ctx is not None:
+            handled = await phase3.handle(user_input, agent, ctx)
+            if handled is True:
+                continue
+            if isinstance(handled, str):
+                user_input = handled
 
         if user_input.startswith("/"):
             parts = user_input.strip().split(None, 1)
@@ -370,15 +389,18 @@ async def repl(agent: Agent, stream: bool = True) -> None:
             console.print("\n[yellow]Interrupted.[/yellow]")
             if agent.messages and agent.messages[-1]["role"] == "user":
                 agent.messages.pop()
+            save()
             continue
         except HarnessAbort as exc:
             if renderer:
                 renderer.flush()
             console.print(f"\n[bold red]Stopped:[/bold red] {exc}")
             _drop_unfinished_turn(agent)
+            save()
             continue
         finally:
             agent.on_stream_chunk = None
+        save()
 
         if renderer:
             renderer.flush()

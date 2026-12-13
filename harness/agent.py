@@ -99,10 +99,13 @@ class Agent:
         result_cache: ResultCache | None = None,
         on_stream_chunk: TextChunkFn | None = None,
         router=None,
+        instructions: str = "",
     ):
         self.client = client
         # harness.router.ModelRouter, or None to give every sub-agent this client
         self.router = router
+        # FORGE.md and ~/.forge/FORGE.md: every sub-agent follows them too
+        self.instructions = instructions
         self.registry = registry
         self.system = system
         self.max_tokens = max_tokens
@@ -134,6 +137,9 @@ class Agent:
 
     def _build_system(self, task: str = "") -> str:
         parts = [self.system]
+        if self.instructions and self.instructions not in self.system:
+            parts.append("Follow these standing instructions from the user and the project:\n\n"
+                         + self.instructions)
         if self.memory_store and len(self.memory_store) > 0:
             parts.append(self.memory_store.format_for_prompt(query=task))
         return "\n\n".join(filter(None, parts))
@@ -260,6 +266,7 @@ async def spawn_subagent(
             session_stats=parent.session_stats,
             result_cache=parent.result_cache,
             router=parent.router,
+            instructions=parent.instructions,
         )
         child.registry = _child_registry(child, worker_registry, tools)
         return child
