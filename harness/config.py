@@ -61,6 +61,18 @@ class ForgeConfig:
     voice_name:       str   = "bm_george"   # British male Kokoro voice
     wake_word:        str   = "jarvis"      # each person can change it in the app
 
+    # Projects (phase 5): one folder each, with its own FORGE.md instructions.
+    # In the NAS container this is /projects, the mounted share.
+    projects_dir:     str   = str(Path.home() / "forge-projects")
+    # How long a step waiting for approval in the app waits before it is refused.
+    approval_timeout_seconds: int = 900
+
+    # Scheduled jobs (phase 5). Times in jobs are read in this time zone.
+    jobs_path:        str   = str(Path.home() / ".forge" / "jobs.json")
+    timezone:         str   = "America/Chicago"
+    # Jobs run inside `forge serve`; false turns the scheduler off.
+    scheduler_enabled: bool = True
+
     # Optional stronger model the autopilot escalates planning to when stuck
     escalation_backend: str = ""
     escalation_model:   str = ""

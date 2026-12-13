@@ -18,6 +18,12 @@ web app talk to the engine.
 
 Open the Jarvis web app at `http://<nas>:8787` and enter the token.
 
+**Budget project.** In the web app, open Projects, make a project called
+Budget from the budget template, open its instructions and paste in the
+instructions from your budget chat. Then add a job in Jobs, for example
+"Weekly budget review", `weekly sun 19:00`, project Budget, "Do the weekly
+budget review." Keep account numbers and passwords out of the project.
+
 **Voice needs https.** Browsers only allow the microphone on secure pages, so
 put the engine behind Tailscale Serve on the NAS (the same way Open WebUI is
 served from the Orin), for example `tailscale serve --bg --https=8443 http://localhost:8787`,

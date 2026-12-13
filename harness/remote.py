@@ -54,8 +54,21 @@ class Remote:
     def sessions(self) -> list[dict]:
         return self._call("GET", "/api/sessions")["sessions"]
 
-    def create(self, title: str = "", workspace: str = "") -> dict:
-        return self._call("POST", "/api/sessions", json={"title": title, "workspace": workspace})
+    def create(self, title: str = "", workspace: str = "", project: str = "") -> dict:
+        return self._call("POST", "/api/sessions",
+                          json={"title": title, "workspace": workspace, "project": project})
+
+    def approve(self, sid: str, approval: str, allow: bool) -> dict:
+        return self._call("POST", f"/api/sessions/{sid}/approvals/{approval}", json={"allow": allow})
+
+    def projects(self) -> list[dict]:
+        return self._call("GET", "/api/projects")["projects"]
+
+    def jobs(self) -> dict:
+        return self._call("GET", "/api/jobs")
+
+    def run_job(self, jid: str) -> dict:
+        return self._call("POST", f"/api/jobs/{jid}/run")
 
     def send(self, sid: str, text: str) -> dict:
         return self._call("POST", f"/api/sessions/{sid}/messages", json={"text": text})
@@ -120,6 +133,14 @@ class EventPrinter:
             console.print(Text(f"✗ {d.get('message')}", style="bold red"))
         elif kind == "cancelled":
             console.print(Text("■ cancelled", style="yellow"))
+        elif kind == "approval_needed":
+            console.print(Text(f"{indent}  ? needs your OK: {d.get('tool')} {d.get('input', '')[:120]}"
+                               f" ({d.get('reason')})", style="bold yellow"))
+            console.print(Text(f"{indent}    answer in the web app, or: forge approve {e.get('session')} "
+                               f"{d.get('id')} yes|no", style="yellow"))
+        elif kind == "approval_resolved":
+            how = "allowed" if d.get("allow") else ("timed out" if d.get("by") == "timeout" else "refused")
+            console.print(Text(f"{indent}    {how}", style="dim yellow"))
         elif kind == "turn_end":
             console.print(Text(f"■ turn done · {d.get('tokens', 0):,} tokens", style="dim"))
 
@@ -131,6 +152,17 @@ def print_sessions(sessions: list[dict]) -> None:
     for s in sessions:
         when = time.strftime("%b %d %H:%M", time.localtime(s.get("updated", 0)))
         console.print(f"{s['id']}  {s.get('status', ''):<11} {when}  {s.get('title', '')}")
+
+
+def print_jobs(data: dict) -> None:
+    jobs = data.get("jobs", [])
+    if not jobs:
+        console.print("No scheduled jobs.")
+        return
+    for j in jobs:
+        nxt = time.strftime("%a %b %d %H:%M", time.localtime(j["next_run"])) if j.get("next_run") else "off"
+        proj = f" [{j['project']}]" if j.get("project") else ""
+        console.print(f"{j['id']}  {j.get('when', j['schedule']):<24} next {nxt:<16} {j['name']}{proj}")
 
 
 def follow(remote: Remote, sid: str, after: int = 0, until_idle: bool = False) -> None:

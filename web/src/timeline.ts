@@ -6,7 +6,10 @@ export type Item =
   | { kind: "assistant"; seq: number; text: string; streaming: boolean }
   | { kind: "tool"; seq: number; name: string; input: string; result: string; depth: number }
   | { kind: "agent"; seq: number; phase: string; role: string; task: string; depth: number; status?: string }
-  | { kind: "note"; seq: number; text: string; tone: "info" | "error" };
+  | { kind: "note"; seq: number; text: string; tone: "info" | "error" }
+  | { kind: "approval"; seq: number; id: string; tool: string; reason: string; input: string; state: ApprovalState };
+
+export type ApprovalState = "waiting" | "allowed" | "denied" | "timeout" | "closed";
 
 export type Timeline = {
   items: Item[];
@@ -69,7 +72,24 @@ export function apply(t: Timeline, e: ForgeEvent): Timeline {
       lastAnswer = { seq: e.seq, text };
       break;
     }
+    case "approval_needed":
+      items.push({ kind: "approval", seq: e.seq, id: d.id, tool: d.tool ?? "", reason: d.reason ?? "",
+        input: d.input ?? "", state: "waiting" });
+      break;
+    case "approval_resolved":
+      for (let i = items.length - 1; i >= 0; i--) {
+        const it = items[i];
+        if (it.kind === "approval" && it.id === d.id) {
+          items[i] = { ...it, state: d.by === "timeout" ? "timeout" : d.allow ? "allowed" : "denied" };
+          break;
+        }
+      }
+      break;
+    case "mode":
+      items.push({ kind: "note", seq: e.seq, text: `Mode set to ${MODE_NAMES[d.mode] ?? d.mode}.`, tone: "info" });
+      break;
     case "cancelled":
+      closeWaiting(items);
       items.push({ kind: "note", seq: e.seq, text: "Stopped.", tone: "info" });
       break;
     case "error":
@@ -77,6 +97,7 @@ export function apply(t: Timeline, e: ForgeEvent): Timeline {
       break;
     case "turn_end":
       thinking = false;
+      closeWaiting(items);
       for (let i = 0; i < items.length; i++) {
         const it = items[i];
         if (it.kind === "assistant" && it.streaming) items[i] = { ...it, streaming: false };
@@ -84,6 +105,24 @@ export function apply(t: Timeline, e: ForgeEvent): Timeline {
       break;
   }
   return { items, status, thinking, lastSeq: e.seq, lastAnswer };
+}
+
+export const MODE_NAMES: Record<string, string> = {
+  full: "Full access (asks only for admin steps)",
+  ask: "Ask before changes",
+  read: "Read only",
+};
+
+function closeWaiting(items: Item[]): void {
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    if (it.kind === "approval" && it.state === "waiting") items[i] = { ...it, state: "closed" };
+  }
+}
+
+/** Approvals still waiting for an answer, oldest first. */
+export function waitingApprovals(t: Timeline): Extract<Item, { kind: "approval" }>[] {
+  return t.items.filter((it): it is Extract<Item, { kind: "approval" }> => it.kind === "approval" && it.state === "waiting");
 }
 
 export function build(events: ForgeEvent[], start: Timeline = empty): Timeline {

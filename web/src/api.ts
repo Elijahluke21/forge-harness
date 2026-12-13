@@ -8,7 +8,29 @@ export type Meta = {
   updated: number;
   workspace?: string;
   user?: string;
+  project?: string;
+  mode?: string;
+  unattended?: boolean;
+  job?: string;
 };
+
+export type Project = { name: string; path: string; has_instructions: boolean; updated: number };
+
+export type Job = {
+  id: string;
+  name: string;
+  schedule: string;
+  when: string;
+  prompt: string;
+  project: string;
+  enabled: boolean;
+  next_run: number | null;
+  last_run: number | null;
+  last_status: string | null;
+  last_session: string | null;
+};
+
+export type JobInput = Partial<Pick<Job, "name" | "schedule" | "prompt" | "project" | "enabled">>;
 
 export type ForgeEvent = {
   seq: number;
@@ -73,8 +95,22 @@ export const api = {
   health: () => call<{ ok: boolean; version: string }>("GET", "/api/health"),
   info: () => call<Record<string, any>>("GET", "/api/info"),
   sessions: async () => (await call<{ sessions: Meta[] }>("GET", "/api/sessions")).sessions,
-  create: (title = "") => call<Meta>("POST", "/api/sessions", { title }),
+  create: (opts: { title?: string; project?: string; mode?: string } = {}) => call<Meta>("POST", "/api/sessions", opts),
   rename: (id: string, title: string) => call<Meta>("PATCH", `/api/sessions/${id}`, { title }),
+  setMode: (id: string, mode: string) => call<Meta>("PATCH", `/api/sessions/${id}`, { mode }),
+  approve: (id: string, approval: string, allow: boolean) =>
+    call<{ ok: boolean }>("POST", `/api/sessions/${id}/approvals/${approval}`, { allow }),
+  projects: () => call<{ projects: Project[]; templates: string[]; projects_dir: string }>("GET", "/api/projects"),
+  createProject: (name: string, template: string) => call<Project>("POST", "/api/projects", { name, template }),
+  instructions: async (name: string) =>
+    (await call<{ text: string }>("GET", `/api/projects/${encodeURIComponent(name)}/instructions`)).text,
+  saveInstructions: (name: string, text: string) =>
+    call<Project>("PUT", `/api/projects/${encodeURIComponent(name)}/instructions`, { text }),
+  jobs: () => call<{ jobs: Job[]; timezone: string; enabled: boolean }>("GET", "/api/jobs"),
+  createJob: (job: JobInput) => call<Job>("POST", "/api/jobs", job),
+  updateJob: (id: string, job: JobInput) => call<Job>("PATCH", `/api/jobs/${id}`, job),
+  deleteJob: (id: string) => call<{ deleted: boolean }>("DELETE", `/api/jobs/${id}`),
+  runJob: (id: string) => call<{ started: boolean; session: string | null }>("POST", `/api/jobs/${id}/run`),
   events: async (id: string, after = 0) =>
     (await call<{ events: ForgeEvent[] }>("GET", `/api/sessions/${id}/events?after=${after}`)).events,
   send: (id: string, text: string) => call<{ accepted: boolean; after: number }>("POST", `/api/sessions/${id}/messages`, { text }),
@@ -91,7 +127,8 @@ export function stream(id: string, after: number, onEvent: (e: ForgeEvent) => vo
   if (token) qs.set("token", token);
   const source = new EventSource(`/api/sessions/${id}/stream?${qs}`);
   const kinds = ["session_created", "user_message", "status", "text", "thinking", "tool", "agent",
-    "compacted", "assistant_message", "cancelled", "error", "turn_end"];
+    "compacted", "assistant_message", "cancelled", "error", "turn_end", "approval_needed",
+    "approval_resolved", "mode"];
   const handler = (msg: MessageEvent) => {
     try {
       onEvent(JSON.parse(msg.data));

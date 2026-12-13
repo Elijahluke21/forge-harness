@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ForgeEvent } from "./api";
-import { afterWakeWord, build } from "./timeline";
+import { afterWakeWord, apply, build, waitingApprovals } from "./timeline";
 
 let seq = 0;
 const ev = (kind: string, data: Record<string, any> = {}): ForgeEvent => ({ seq: ++seq, session: "s", kind, data, ts: 0 });
@@ -63,5 +63,27 @@ describe("speakable", () => {
     const out = speakable(long, 100);
     expect(out.endsWith("The rest is on screen.")).toBe(true);
     expect(out.length).toBeLessThan(140);
+  });
+});
+
+describe("approvals", () => {
+  const ev = (seq: number, kind: string, data: Record<string, any> = {}) => ({ seq, session: "s", kind, data, ts: 0 });
+
+  it("shows a waiting approval and its answer", () => {
+    let t = build([ev(1, "user_message", { text: "restart" }),
+      ev(2, "approval_needed", { id: "a1", tool: "bash", reason: "runs as root (sudo)", input: "{}" })]);
+    expect(waitingApprovals(t).map((a) => a.id)).toEqual(["a1"]);
+    t = apply(t, ev(3, "approval_resolved", { id: "a1", allow: true, by: "user" }));
+    expect(waitingApprovals(t)).toEqual([]);
+    expect(t.items.find((i) => i.kind === "approval")).toMatchObject({ state: "allowed" });
+  });
+
+  it("marks timeouts and closes waiting ones when the turn ends", () => {
+    const t = build([ev(1, "approval_needed", { id: "a1", tool: "bash" }),
+      ev(2, "approval_resolved", { id: "a1", allow: false, by: "timeout" }),
+      ev(3, "approval_needed", { id: "a2", tool: "bash" }),
+      ev(4, "cancelled"), ev(5, "turn_end")]);
+    const states = t.items.filter((i) => i.kind === "approval").map((i: any) => i.state);
+    expect(states).toEqual(["timeout", "closed"]);
   });
 });
