@@ -241,6 +241,18 @@ export default function App() {
     }
   };
 
+  const deleteChat = async () => {
+    if (!current || !meta) return;
+    if (!window.confirm(`Delete the chat “${meta.title}”? This can't be undone.`)) return;
+    try {
+      await api.remove(current);
+      setCurrent(null);
+      await refreshSessions();
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : String(e));
+    }
+  };
+
   const togglePtt = async () => {
     const blocked = micAvailable();
     if (blocked) return setNotice(blocked);
@@ -367,13 +379,17 @@ export default function App() {
               <option value="read">Read only</option>
             </select>
           )}
+          {meta && (
+            <button className="ghost delete-chat" onClick={deleteChat} aria-label="Delete this chat" title="Delete this chat">🗑</button>
+          )}
           <button className={`ghost ear ${listening ? "on" : ""}`} onClick={toggleHandsFree}
             title={listening ? "Stop listening" : `Listen for “${prefs.wakeWord}”`}>
             {listening ? "◉" : "◎"}
           </button>
         </header>
 
-        <Chat timeline={timeline} onApprove={answerApproval} empty={
+        <Chat key={current ?? "new"} timeline={timeline} onApprove={answerApproval}
+          handlers={{ voice: prefs.voice, onEdit: setDraft, onRetry: (text) => { if (!running) send(text); } }} empty={
           <div className="welcome">
             <div className={`orb big ${listening ? "pulse" : ""}`} />
             <h1>{newProject ? `${newProject}: how can I help?` : "How can I help?"}</h1>

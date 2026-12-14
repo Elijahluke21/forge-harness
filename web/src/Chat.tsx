@@ -2,6 +2,71 @@ import { useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Item, Timeline } from "./timeline";
+import { say, stopSpeaking } from "./voice";
+
+/** Things you can do with a message: copy it, hear it, edit or ask again. */
+export type MessageHandlers = {
+  voice: string;
+  onEdit?: (text: string) => void;
+  onRetry?: (text: string) => void;
+};
+
+async function copyText(text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    // older phones, or a page that isn't https: the textarea trick still works
+    const t = document.createElement("textarea");
+    t.value = text;
+    t.style.position = "fixed";
+    t.style.opacity = "0";
+    document.body.appendChild(t);
+    t.select();
+    document.execCommand("copy");
+    t.remove();
+  }
+}
+
+function MessageActions({ text, kind, handlers, retryText }: {
+  text: string; kind: "user" | "assistant"; handlers: MessageHandlers; retryText?: string;
+}) {
+  const [copied, setCopied] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
+  const copy = async () => {
+    await copyText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+  const speak = async () => {
+    if (speaking) {
+      stopSpeaking();
+      setSpeaking(false);
+      return;
+    }
+    setSpeaking(true);
+    try {
+      await say(text, handlers.voice);
+    } finally {
+      setSpeaking(false);
+    }
+  };
+  return (
+    <div className={`msg-actions ${kind}`}>
+      <button className="ghost" onClick={copy} title="Copy" aria-label="Copy message">{copied ? "✓ Copied" : "⧉ Copy"}</button>
+      {kind === "assistant" && (
+        <button className="ghost" onClick={speak} title={speaking ? "Stop" : "Read aloud"} aria-label={speaking ? "Stop reading" : "Read aloud"}>
+          {speaking ? "■ Stop" : "🔊 Read"}
+        </button>
+      )}
+      {kind === "user" && handlers.onEdit && (
+        <button className="ghost" onClick={() => handlers.onEdit?.(text)} title="Edit and send again" aria-label="Edit message">✎ Edit</button>
+      )}
+      {retryText && handlers.onRetry && (
+        <button className="ghost" onClick={() => handlers.onRetry?.(retryText)} title="Ask the same question again" aria-label="Ask again">↻ Ask again</button>
+      )}
+    </div>
+  );
+}
 
 function Diff({ text }: { text: string }) {
   return (
@@ -86,14 +151,27 @@ function ApprovalCard({ item, onAnswer }: { item: Extract<Item, { kind: "approva
   );
 }
 
-function ItemView({ item, onApprove }: { item: Item; onApprove?: (id: string, allow: boolean) => Promise<void> }) {
+function ItemView({ item, onApprove, handlers, retryText, idle }: {
+  item: Item; onApprove?: (id: string, allow: boolean) => Promise<void>;
+  handlers?: MessageHandlers; retryText?: string; idle?: boolean;
+}) {
   switch (item.kind) {
     case "user":
-      return <div className="msg user">{item.text}</div>;
+      return (
+        <div className="msg-wrap user">
+          <div className="msg user">{item.text}</div>
+          {handlers && <MessageActions text={item.text} kind="user" handlers={idle ? handlers : { ...handlers, onEdit: undefined }} />}
+        </div>
+      );
     case "assistant":
       return (
-        <div className={`msg assistant ${item.streaming ? "streaming" : ""}`}>
-          <Markdown remarkPlugins={[remarkGfm]}>{item.text}</Markdown>
+        <div className="msg-wrap assistant">
+          <div className={`msg assistant ${item.streaming ? "streaming" : ""}`}>
+            <Markdown remarkPlugins={[remarkGfm]}>{item.text}</Markdown>
+          </div>
+          {handlers && !item.streaming && item.text.trim() && (
+            <MessageActions text={item.text} kind="assistant" handlers={handlers} retryText={idle ? retryText : undefined} />
+          )}
         </div>
       );
     case "tool":
@@ -113,27 +191,45 @@ function ItemView({ item, onApprove }: { item: Item; onApprove?: (id: string, al
   }
 }
 
-export function Chat({ timeline, empty, onApprove }: {
+export function Chat({ timeline, empty, onApprove, handlers }: {
   timeline: Timeline; empty: React.ReactNode; onApprove?: (id: string, allow: boolean) => Promise<void>;
+  handlers?: MessageHandlers;
 }) {
-  const end = useRef<HTMLDivElement>(null);
+  // Follow new output only while the reader is at the bottom: scrolling up to
+  // read stops the follow, scrolling back down (or sending a message) resumes it.
+  const box = useRef<HTMLDivElement>(null);
+  const follow = useRef(true);
+  const onScroll = () => {
+    const el = box.current;
+    if (el) follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+  };
+  const last = timeline.items[timeline.items.length - 1];
   useEffect(() => {
-    // braces matter: newer browsers return a promise from scrollIntoView,
-    // and React would take it for a cleanup function
-    end.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [timeline.items.length, timeline.lastSeq]);
+    if (last?.kind === "user") follow.current = true;
+    const el = box.current;
+    if (el && follow.current) el.scrollTop = el.scrollHeight;
+  }, [timeline.items.length, timeline.lastSeq, last?.kind]);
+  // "Ask again" goes on the last answer only, and resends the question before it
+  const idle = timeline.status !== "running";
+  let lastAnswerSeq = -1;
+  let lastQuestion: string | undefined;
+  for (let i = timeline.items.length - 1; i >= 0; i--) {
+    const it = timeline.items[i];
+    if (lastAnswerSeq < 0 && it.kind === "assistant") lastAnswerSeq = it.seq;
+    if (lastAnswerSeq >= 0 && it.kind === "user") { lastQuestion = it.text; break; }
+  }
   if (!timeline.items.length) return <div className="chat">{empty}</div>;
   return (
-    <div className="chat">
+    <div className="chat" ref={box} onScroll={onScroll}>
       {timeline.items.map((it) => (
-        <ItemView key={`${it.kind}-${it.seq}`} item={it} onApprove={onApprove} />
+        <ItemView key={`${it.kind}-${it.seq}`} item={it} onApprove={onApprove} handlers={handlers} idle={idle}
+          retryText={it.seq === lastAnswerSeq ? lastQuestion : undefined} />
       ))}
       {timeline.status === "running" && (
         <div className="working">
           <span className="orb small" /> {timeline.thinking ? "Thinking" : "Working"}
         </div>
       )}
-      <div ref={end} />
     </div>
   );
 }

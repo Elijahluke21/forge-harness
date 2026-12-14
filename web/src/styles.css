@@ -75,6 +75,14 @@ header .menu { display: none; }
 .msg.user { align-self: flex-end; background: var(--panel-2); border: 1px solid var(--line); padding: 0.6rem 0.9rem;
   border-radius: var(--radius) var(--radius) 4px var(--radius); max-width: 80%; white-space: pre-wrap; }
 .msg.assistant { padding: 0.2rem 0.1rem; }
+.msg-wrap { display: flex; flex-direction: column; }
+.msg-wrap.user { align-items: flex-end; }
+.msg-actions { display: flex; gap: 0.15rem; margin-top: 0.2rem; opacity: 0; transition: opacity 0.15s; }
+.msg-actions button { font-size: 0.75rem; padding: 0.2rem 0.45rem; color: var(--muted); }
+.msg-actions button:hover { color: var(--text); }
+.msg-wrap:hover .msg-actions, .msg-wrap:last-of-type .msg-actions, .msg-actions:focus-within { opacity: 1; }
+/* phones have no hover: always show them */
+@media (hover: none) { .msg-actions { opacity: 1; } }
 .msg.assistant p:first-child { margin-top: 0; }
 .msg.assistant pre { background: #050a14; border: 1px solid var(--line); border-radius: 10px; padding: 0.8rem; overflow-x: auto; }
 .msg.assistant table { border-collapse: collapse; }
