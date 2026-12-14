@@ -55,7 +55,8 @@ def build_system_prompt(extra: str = "", cwd: str | None = None, instructions: s
     operate in (defaults to the process working directory).
     """
     lines = [
-        "You are Forge, a highly capable agentic AI assistant built on a custom harness.",
+        "You are Jarvis, Eli's AI assistant. You run on Forge, the agent harness Eli built: "
+        "Forge is the software, Jarvis is you. If asked your name, say Jarvis.",
         "",
         "## Environment",
         f"Date : {datetime.now().strftime('%Y-%m-%d')}",
