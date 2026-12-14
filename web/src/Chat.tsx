@@ -116,15 +116,23 @@ function ItemView({ item, onApprove }: { item: Item; onApprove?: (id: string, al
 export function Chat({ timeline, empty, onApprove }: {
   timeline: Timeline; empty: React.ReactNode; onApprove?: (id: string, allow: boolean) => Promise<void>;
 }) {
-  const end = useRef<HTMLDivElement>(null);
+  // Follow new output only while the reader is at the bottom: scrolling up to
+  // read stops the follow, scrolling back down (or sending a message) resumes it.
+  const box = useRef<HTMLDivElement>(null);
+  const follow = useRef(true);
+  const onScroll = () => {
+    const el = box.current;
+    if (el) follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+  };
+  const last = timeline.items[timeline.items.length - 1];
   useEffect(() => {
-    // braces matter: newer browsers return a promise from scrollIntoView,
-    // and React would take it for a cleanup function
-    end.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [timeline.items.length, timeline.lastSeq]);
+    if (last?.kind === "user") follow.current = true;
+    const el = box.current;
+    if (el && follow.current) el.scrollTop = el.scrollHeight;
+  }, [timeline.items.length, timeline.lastSeq, last?.kind]);
   if (!timeline.items.length) return <div className="chat">{empty}</div>;
   return (
-    <div className="chat">
+    <div className="chat" ref={box} onScroll={onScroll}>
       {timeline.items.map((it) => (
         <ItemView key={`${it.kind}-${it.seq}`} item={it} onApprove={onApprove} />
       ))}
@@ -133,7 +141,6 @@ export function Chat({ timeline, empty, onApprove }: {
           <span className="orb small" /> {timeline.thinking ? "Thinking" : "Working"}
         </div>
       )}
-      <div ref={end} />
     </div>
   );
 }

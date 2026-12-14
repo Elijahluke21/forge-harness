@@ -153,6 +153,12 @@ def create_app(manager: SessionManager, token: str | None = None,
             meta = manager.store.update_meta(sid, title=title)
         return meta
 
+    @app.delete("/api/sessions/{sid}", dependencies=[Depends(auth)])
+    async def delete_session(sid: str):
+        meta_or_404(sid)
+        await manager.delete(sid)
+        return {"deleted": True}
+
     @app.post("/api/sessions/{sid}/approvals/{aid}", dependencies=[Depends(auth)])
     async def answer_approval(sid: str, aid: str, request: Request):
         meta_or_404(sid)

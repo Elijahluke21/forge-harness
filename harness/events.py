@@ -20,6 +20,7 @@ import asyncio
 import json
 import re
 import secrets
+import shutil
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -143,6 +144,13 @@ class SessionStore:
         for q in list(self._subs.get(sid, ())):
             q.put_nowait(event)
         return event
+
+    def delete(self, sid: str) -> None:
+        """Remove a session and everything saved for it."""
+        if not self.exists(sid):
+            raise KeyError(sid)
+        shutil.rmtree(self._dir(sid))
+        self._seq.pop(sid, None)
 
     def read(self, sid: str, after: int = 0, limit: int = 0) -> list[Event]:
         if not self.exists(sid):

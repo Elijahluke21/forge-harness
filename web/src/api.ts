@@ -97,6 +97,7 @@ export const api = {
   sessions: async () => (await call<{ sessions: Meta[] }>("GET", "/api/sessions")).sessions,
   create: (opts: { title?: string; project?: string; mode?: string } = {}) => call<Meta>("POST", "/api/sessions", opts),
   rename: (id: string, title: string) => call<Meta>("PATCH", `/api/sessions/${id}`, { title }),
+  remove: (id: string) => call<{ deleted: boolean }>("DELETE", `/api/sessions/${id}`),
   setMode: (id: string, mode: string) => call<Meta>("PATCH", `/api/sessions/${id}`, { mode }),
   approve: (id: string, approval: string, allow: boolean) =>
     call<{ ok: boolean }>("POST", `/api/sessions/${id}/approvals/${approval}`, { allow }),

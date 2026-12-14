@@ -272,6 +272,16 @@ def test_server_session_round_trip(tmp_path):
         assert got[-1]["kind"] == "status"
 
 
+def test_server_deletes_a_session(tmp_path):
+    with TestClient(_app(tmp_path)) as http:
+        sid = http.post("/api/sessions", json={"title": "gone soon"}).json()["id"]
+        assert http.post(f"/api/sessions/{sid}/messages", json={"text": "ping"}).status_code == 202
+        assert http.delete(f"/api/sessions/{sid}").json() == {"deleted": True}
+        assert http.get(f"/api/sessions/{sid}").status_code == 404
+        assert all(s["id"] != sid for s in http.get("/api/sessions").json()["sessions"])
+        assert http.delete(f"/api/sessions/{sid}").status_code == 404
+
+
 def test_server_validates_input(tmp_path):
     with TestClient(_app(tmp_path)) as http:
         assert http.get("/api/sessions/nope-nope").status_code == 404

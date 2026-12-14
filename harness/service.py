@@ -334,6 +334,13 @@ class SessionManager:
             pass
         return True
 
+    async def delete(self, sid: str) -> None:
+        """Stop the session if it is working, then remove it for good."""
+        self.store.meta(sid)   # KeyError if unknown
+        await self.cancel(sid)
+        self._live.pop(sid, None)
+        self.store.delete(sid)
+
     async def run_job(self, job: dict, on_session=None) -> str:
         """Run a scheduled job as a new unattended session; returns how it ended."""
         from harness.scheduler import zone
