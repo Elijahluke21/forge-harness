@@ -388,7 +388,8 @@ export default function App() {
           </button>
         </header>
 
-        <Chat key={current ?? "new"} timeline={timeline} onApprove={answerApproval} empty={
+        <Chat key={current ?? "new"} timeline={timeline} onApprove={answerApproval}
+          handlers={{ voice: prefs.voice, onEdit: setDraft, onRetry: (text) => { if (!running) send(text); } }} empty={
           <div className="welcome">
             <div className={`orb big ${listening ? "pulse" : ""}`} />
             <h1>{newProject ? `${newProject}: how can I help?` : "How can I help?"}</h1>
