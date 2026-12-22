@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import os
 import time
+from urllib.parse import quote
 
 import httpx
 from rich.console import Console
@@ -63,6 +64,12 @@ class Remote:
 
     def projects(self) -> list[dict]:
         return self._call("GET", "/api/projects")["projects"]
+
+    def scorecard(self, project: str) -> dict:
+        return self._call("GET", f"/api/projects/{quote(project)}/scorecard")
+
+    def run_scorecard(self, project: str) -> dict:
+        return self._call("POST", f"/api/projects/{quote(project)}/scorecard/run")
 
     def jobs(self) -> dict:
         return self._call("GET", "/api/jobs")

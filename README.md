@@ -53,6 +53,21 @@ Jobs run with nobody there, so admin steps are skipped. Manage them in the web
 app's Jobs panel; `forge jobs` lists them and `forge jobs run <id>` runs one now.
 Runs missed while the engine was off are skipped, not caught up.
 
+## Scorecards
+
+A scorecard is a fixed set of real questions with the answers you trust, used
+to check whether a project is ready to replace the tool you use today (the
+budget chat first). Put `scorecard.yaml` in the project folder (the budget
+template ships `scorecard.example.yaml`). Each question runs in a fresh
+unattended chat in the project; an answer passes when it has every
+`must_include` phrase, none of the `must_not_include` ones, and the grading
+model (the `verifier` role) agrees it matches `expect`.
+
+Run one from the Projects panel's Score button, from `forge score <project>`
+(`--show` for past results), or on a schedule as a job of kind `scorecard`
+(the Jobs panel's "Run this project's scorecard" box). Reports land in the
+project's `scores/` folder, with one line per run in `scores/history.jsonl`.
+
 ## Web app
 
 `web/` is the Jarvis web app (React): chats, tool calls with diffs, stop,

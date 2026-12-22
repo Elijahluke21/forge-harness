@@ -18,6 +18,8 @@
     POST /api/projects                       {"name", "template"?} -> project
     GET  /api/projects/{name}/instructions   {"text"} (its FORGE.md)
     PUT  /api/projects/{name}/instructions   {"text"} -> project
+    GET  /api/projects/{name}/scorecard      whether it has scorecard.yaml, last results
+    POST /api/projects/{name}/scorecard/run  ask and grade every question now
     GET  /api/jobs                           scheduled jobs, time zone
     POST /api/jobs                           {"name", "schedule", "prompt", "project"?, "enabled"?}
     PATCH /api/jobs/{id}                     any of those fields
@@ -43,6 +45,7 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 from harness import projects
+from harness import scorecard
 from harness.scheduler import JobStore, Scheduler, ScheduleError
 from harness.service import BadRequest, SessionBusy, SessionManager
 from harness.voice import Voice, VoiceError
@@ -195,6 +198,38 @@ def create_app(manager: SessionManager, token: str | None = None,
             raise HTTPException(status_code=400, detail="text is required")
         return project_call(projects.write_instructions, name, text)
 
+    # -- scorecards -------------------------------------------------------
+
+    scoring: set[str] = set()
+
+    @app.get("/api/projects/{name}/scorecard", dependencies=[Depends(auth)])
+    def get_scorecard(name: str):
+        info = project_call(projects.get_project, name)
+        return {**scorecard.status(info["path"]), "running": info["name"] in scoring,
+                "file": scorecard.SCORECARD_FILE}
+
+    @app.post("/api/projects/{name}/scorecard/run", dependencies=[Depends(auth)], status_code=202)
+    async def run_scorecard_now(name: str):
+        info = project_call(projects.get_project, name)
+        try:
+            questions = scorecard.load(info["path"])
+        except scorecard.ScorecardError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from None
+        if info["name"] in scoring:
+            raise HTTPException(status_code=409, detail="this project's scorecard is already running")
+        scoring.add(info["name"])
+
+        async def go():
+            try:
+                await scorecard.run_scorecard(manager, info["name"])
+            finally:
+                scoring.discard(info["name"])
+
+        task = asyncio.create_task(go())
+        background.add(task)
+        task.add_done_callback(background.discard)
+        return {"started": True, "questions": len(questions)}
+
     # -- scheduled jobs ---------------------------------------------------
 
     def job_or_404(jid: str) -> dict:
@@ -207,6 +242,11 @@ def create_app(manager: SessionManager, token: str | None = None,
         name = str(body.get("project") or "")
         if name:
             project_call(projects.get_project, name)
+        if str(body.get("kind") or "").lower() == "scorecard" and name:
+            info = project_call(projects.get_project, name)
+            if not scorecard.scorecard_path(info["path"]).is_file():
+                raise HTTPException(status_code=400,
+                                    detail=f"{info['name']} has no {scorecard.SCORECARD_FILE} yet")
 
     @app.get("/api/jobs", dependencies=[Depends(auth)])
     def list_jobs():

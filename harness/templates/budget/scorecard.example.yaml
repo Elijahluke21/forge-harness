@@ -1,0 +1,25 @@
+# Budget scorecard. Copy this file to scorecard.yaml in this project and
+# replace the examples with real questions you already ask your budget chat,
+# each with the answer that chat gives today. Jarvis answers every question
+# in a fresh chat on its schedule and is graded against these answers, so
+# you can see when it is reliable enough to switch over.
+#
+# This file stays in the project folder on the NAS. Keep account numbers,
+# passwords and card numbers out of it.
+#
+#   ask:              the question, worded the way you'd ask it
+#   expect:           the right answer in a sentence; a grading model checks
+#                     that Jarvis says the same thing
+#   must_include:     optional exact text the answer must contain (figures,
+#                     category names); commas in numbers are ignored
+#   must_not_include: optional text that means a wrong answer
+
+questions:
+  - id: example-category-total
+    ask: How much have we spent on groceries so far this month?
+    expect: (the total your budget chat gives, and which accounts it counts)
+    must_include: ["(the figure, like 412.50)"]
+
+  - id: example-over-plan
+    ask: Which categories are over plan this month?
+    expect: (the categories your budget chat names)

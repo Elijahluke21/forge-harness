@@ -13,7 +13,7 @@ Forge command line.
   forge serve                             run the engine for the web app and other
                                           terminals (needs the server extra)
   forge sessions | attach <id> | send <id|new> "text"
-  forge approve <session> <approval> yes|no | projects | jobs [run <id>]
+  forge approve <session> <approval> yes|no | projects | score <project> [--show] | jobs [run <id>]
                                           use a running `forge serve`
 """
 
@@ -88,6 +88,9 @@ def _parser() -> argparse.ArgumentParser:
     apr.add_argument("answer", choices=["yes", "no"])
 
     sub.add_parser("projects", help="list projects on the running server")
+    sc = sub.add_parser("score", help="run a project's scorecard, or show its last results")
+    sc.add_argument("project")
+    sc.add_argument("--show", action="store_true", help="show the last results instead of running it")
     jb = sub.add_parser("jobs", help="list scheduled jobs, or run one now")
     jb.add_argument("action", nargs="?", choices=["run"])
     jb.add_argument("job", nargs="?")
@@ -118,6 +121,23 @@ def _run_remote(args) -> int:
         elif args.command == "projects":
             for proj in remote.projects() or []:
                 console.print(proj["name"])
+        elif args.command == "score":
+            if args.show:
+                st = remote.scorecard(args.project)
+                if not st.get("exists"):
+                    console.print(Text(f"{args.project} has no {st.get('file', 'scorecard.yaml')} yet", style="dim"))
+                elif st.get("error"):
+                    console.print(Text(f"[forge] {st['error']}", style="red"))
+                elif not st.get("latest"):
+                    console.print(Text(f"{st['questions']} questions, never run", style="dim"))
+                else:
+                    for row in st["history"]:
+                        console.print(f"{row.get('stamp', '')}  {row.get('passed')}/{row.get('total')}")
+            else:
+                r = remote.run_scorecard(args.project)
+                console.print(Text(f"scoring {r.get('questions')} questions in {args.project}; "
+                                   f"results land in its scores/ folder · forge score {args.project} --show",
+                                   style="dim"))
         elif args.command == "jobs":
             if args.action == "run":
                 if not args.job:
@@ -351,7 +371,7 @@ def cli(argv: list[str] | None = None) -> None:
             from harness.server import serve
             serve(load_config(), host=args.host, port=args.port)
             return
-        if args.command in ("sessions", "attach", "send", "approve", "projects", "jobs"):
+        if args.command in ("sessions", "attach", "send", "approve", "projects", "score", "jobs"):
             sys.exit(_run_remote(args))
         if args.command == "exec":
             sys.exit(asyncio.run(_run_exec(args)))
