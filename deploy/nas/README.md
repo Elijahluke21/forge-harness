@@ -20,6 +20,12 @@ web app talk to the engine.
 
        tailscale serve --bg --https=8443 http://localhost:8787
 
+**Updating.** To pick up new changes, run this in the repo folder on the NAS:
+
+    git pull && cd deploy/nas && docker compose up -d --build
+
+Then reload the Jarvis page on each device.
+
 **Tailscale only.** The container's port is bound to 127.0.0.1, so the engine
 can't be reached from the home LAN or anywhere else except through Tailscale
 Serve. Open the Jarvis web app at `https://<nas>.<tailnet>.ts.net:8443` from a

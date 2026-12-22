@@ -4,7 +4,7 @@ import { Chat } from "./Chat";
 import { JobsPanel, ProjectsPanel } from "./Panels";
 import { loadPrefs, savePrefs, type Prefs } from "./settings";
 import { afterWakeWord, apply, build, empty, MODE_NAMES, waitingApprovals, type Timeline } from "./timeline";
-import { HandsFree, micAvailable, PushToTalk, say, stopSpeaking } from "./voice";
+import { HandsFree, micAvailable, PushToTalk, say, SpeechBlocked, stopSpeaking, unlockAudio } from "./voice";
 
 type Gate = "loading" | "token" | "ready" | "down";
 
@@ -54,7 +54,7 @@ function SettingsPanel({ prefs, setPrefs, voice, info, onClose, onSignOut }: {
             {voices.map((v) => <option key={v} value={v}>{voiceLabel(v)}</option>)}
           </select>
         </label>
-        <button className="ghost" onClick={() => say("Good evening. All systems are ready.", prefs.voice).catch(() => {})}>Play a sample</button>
+        <button className="ghost" onClick={() => { unlockAudio(); say("Good evening. All systems are ready.", prefs.voice).catch(() => {}); }}>Play a sample</button>
         <label>Wake word
           <input value={prefs.wakeWord} onChange={(e) => setPrefs({ ...prefs, wakeWord: e.target.value })} />
         </label>
@@ -95,6 +95,7 @@ export default function App() {
   const [listening, setListening] = useState(false);
   const [heard, setHeard] = useState("");
   const [notice, setNotice] = useState("");
+  const [replay, setReplay] = useState<string | null>(null);   // an answer the phone wouldn't play yet
   const ptt = useRef<PushToTalk | null>(null);
   const hands = useRef<HandsFree | null>(null);
   const spokenTurn = useRef(false);
@@ -194,8 +195,12 @@ export default function App() {
     if (!(prefs.autoSpeak || spokenTurn.current)) return;
     spokenTurn.current = false;
     if (hands.current) hands.current.paused = true;
+    setReplay(null);
     say(a.text, prefs.voice)
-      .catch(() => setNotice("I couldn't reach the voice service."))
+      .catch((e) => {
+        if (e instanceof SpeechBlocked) setReplay(a.text);
+        else setNotice("I couldn't reach the voice service.");
+      })
       .finally(() => {
         if (hands.current) hands.current.paused = false;
       });
@@ -223,6 +228,7 @@ export default function App() {
   }, [refreshSessions, newProject]);
 
   const answerApproval = useCallback(async (id: string, allow: boolean) => {
+    unlockAudio();
     if (!currentRef.current) return;
     try {
       await api.approve(currentRef.current, id, allow);
@@ -242,21 +248,26 @@ export default function App() {
   };
 
   const togglePtt = async () => {
+    unlockAudio();
     const blocked = micAvailable();
     if (blocked) return setNotice(blocked);
     if (!recording) {
       stopSpeaking();
+      setReplay(null);
       ptt.current = new PushToTalk();
+      if (hands.current) hands.current.paused = true;   // don't hear the same words twice
       try {
-        await ptt.current.start();
+        await ptt.current.start(hands.current?.micStream);
         setRecording(true);
       } catch {
+        if (hands.current) hands.current.paused = false;
         setNotice("The microphone is blocked for this page.");
       }
       return;
     }
     setRecording(false);
     const audio = await ptt.current!.stop();
+    if (hands.current) hands.current.paused = false;
     try {
       const text = await api.transcribe(audio);
       if (text) await send(text, true);
@@ -268,6 +279,7 @@ export default function App() {
 
   const awaitingCommand = useRef(false);
   const toggleHandsFree = async () => {
+    unlockAudio();
     if (hands.current) {
       hands.current.stop();
       hands.current = null;
@@ -381,13 +393,21 @@ export default function App() {
           </div>
         } />
 
-        {(notice || (listening && heard)) && (
+        {replay && !notice && (
+          <button type="button" className="notice replay" onClick={() => {
+            unlockAudio();
+            const text = replay;
+            setReplay(null);
+            say(text, prefs.voice).catch(() => setNotice("I couldn't play the answer."));
+          }}>Tap to hear the answer</button>
+        )}
+        {(notice || (listening && heard)) && !(replay && !notice) && (
           <div className={`notice ${notice ? "warn" : ""}`} onClick={() => { setNotice(""); setHeard(""); }}>
             {notice || `Heard: ${heard}`}
           </div>
         )}
 
-        <form className="composer" onSubmit={(e) => { e.preventDefault(); send(draft); }}>
+        <form className="composer" onSubmit={(e) => { e.preventDefault(); unlockAudio(); send(draft); }}>
           <textarea
             rows={1}
             value={draft}
@@ -396,6 +416,7 @@ export default function App() {
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
+                unlockAudio();
                 if (!running) send(draft);
               }
             }}

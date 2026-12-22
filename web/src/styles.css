@@ -178,3 +178,5 @@ button.danger { color: var(--bad); }
   .job { flex-direction: column; align-items: stretch; }
   .mode-select { max-width: 6.5rem; }
 }
+.notice.replay { display: block; color: var(--accent); border: 1px solid var(--accent); background: transparent; font: inherit;
+  font-size: 0.9rem; cursor: pointer; padding: 0.55rem; }
