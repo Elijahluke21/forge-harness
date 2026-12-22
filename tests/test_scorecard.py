@@ -120,7 +120,7 @@ async def test_run_asks_each_question_in_its_own_chat_and_writes_reports(tmp_pat
 
 async def test_a_turn_with_no_answer_fails_that_question_only(tmp_path):
     cfg = _cfg(tmp_path)
-    _project(cfg, "questions:\n  - {id: a, ask: boom, expect: x}\n  - {id: b, ask: savings name?, must_include: [rainy]}")
+    _project(cfg, "questions:\n  - {id: a, ask: boom, expect: x}\n  - {id: b, ask: 'What is the savings category called?', must_include: [rainy]}")
 
     def handler(m, s, t):
         if m[-1]["content"] == "boom":
