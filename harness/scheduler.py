@@ -114,7 +114,8 @@ def zone(name: str) -> ZoneInfo:
         raise ScheduleError(f"unknown time zone {name!r}") from exc
 
 
-FIELDS = ("name", "schedule", "prompt", "project", "enabled")
+FIELDS = ("name", "schedule", "prompt", "project", "enabled", "kind")
+KINDS = ("chat", "scorecard")   # scorecard: run the project's scorecard.yaml instead of a prompt
 
 
 class JobStore:
@@ -162,8 +163,17 @@ class JobStore:
                 out[key] = bool(val)
             else:
                 out[key] = " ".join(str(val).split()) if key != "prompt" else str(val).strip()
+        if "kind" in out:
+            out["kind"] = out["kind"].lower() or "chat"
+            if out["kind"] not in KINDS:
+                raise ScheduleError(f"kind must be one of {', '.join(KINDS)}")
         if not partial:
-            for key in ("name", "schedule", "prompt"):
+            required = ["name", "schedule"]
+            if out.get("kind", "chat") == "chat":
+                required.append("prompt")
+            elif not out.get("project"):
+                raise ScheduleError("a scorecard job needs a project")
+            for key in required:
                 if not out.get(key):
                     raise ScheduleError(f"{key} is required")
         if "schedule" in out:
@@ -182,7 +192,7 @@ class JobStore:
         return self._jobs[jid]
 
     def create(self, data: dict) -> dict:
-        job = {"id": "job-" + secrets.token_hex(4), "project": "", "enabled": True,
+        job = {"id": "job-" + secrets.token_hex(4), "project": "", "enabled": True, "kind": "chat",
                "created": time.time(), "last_run": None, "last_status": None, "last_session": None}
         job.update(self._clean(data))
         self._jobs[job["id"]] = self._plan(job)
@@ -191,7 +201,13 @@ class JobStore:
 
     def update(self, jid: str, data: dict) -> dict:
         job = self._jobs[jid]
-        job.update(self._clean(data, partial=True))
+        changes = self._clean(data, partial=True)
+        merged = {**job, **changes}
+        if merged.get("kind", "chat") == "scorecard" and not merged.get("project"):
+            raise ScheduleError("a scorecard job needs a project")
+        if merged.get("kind", "chat") == "chat" and not merged.get("prompt"):
+            raise ScheduleError("prompt is required")
+        job.update(changes)
         self._plan(job)
         self._save()
         return job

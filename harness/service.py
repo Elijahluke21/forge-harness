@@ -337,6 +337,10 @@ class SessionManager:
     async def run_job(self, job: dict, on_session=None) -> str:
         """Run a scheduled job as a new unattended session; returns how it ended."""
         from harness.scheduler import zone
+        if job.get("kind") == "scorecard":
+            from harness.scorecard import run_scorecard
+            result = await run_scorecard(self, job.get("project", ""), on_session=on_session)
+            return f"scored {result['passed']}/{result['total']}"
         stamp = datetime.now(zone(self.cfg.timezone)).strftime("%b %d %H:%M")
         meta = self.create(title=f"{job['name']} · {stamp}", project=job.get("project", ""),
                            unattended=True)

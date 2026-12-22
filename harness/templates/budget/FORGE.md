@@ -36,3 +36,10 @@ The weekly job asks: "Do the weekly budget review." When it runs:
 2. Update the categories in `budget/`.
 3. Write `reports/<date>.md` with totals, anything over plan, and questions
    for the person.
+
+## Scorecard
+
+`scorecard.example.yaml` shows how to write `scorecard.yaml`: real questions
+from your budget chat with the answers it gives. A scorecard job asks them on a
+schedule and writes the results to `scores/`. Answer them from the files here,
+the same way every time.

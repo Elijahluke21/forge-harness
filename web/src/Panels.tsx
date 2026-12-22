@@ -1,6 +1,6 @@
 // Projects and scheduled jobs, as sheets over the chat.
 import { useCallback, useEffect, useState } from "react";
-import { api, type Job, type JobInput, type Project } from "./api";
+import { api, type Job, type JobInput, type Project, type Scorecard } from "./api";
 
 function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
@@ -18,13 +18,30 @@ export function ProjectsPanel({ onClose, onChanged, onStart }: {
   const [text, setText] = useState("");
   const [saved, setSaved] = useState("");
   const [error, setError] = useState("");
+  const [scores, setScores] = useState<Record<string, Scorecard>>({});
+  const [note, setNote] = useState("");
 
   const load = useCallback(async () => {
     const r = await api.projects();
     setList(r.projects);
     setTemplates(r.templates);
     setFolder(r.projects_dir);
+    const cards = await Promise.all(r.projects.map((p) => api.scorecard(p.name).catch(() => null)));
+    const next: Record<string, Scorecard> = {};
+    r.projects.forEach((p, i) => { if (cards[i]) next[p.name] = cards[i]!; });
+    setScores(next);
   }, []);
+
+  const score = async (p: string) => {
+    setError("");
+    try {
+      const r = await api.runScorecard(p);
+      setNote(`Scoring ${r.questions} questions in ${p}. Each one runs as its own chat; results land in ${p}/scores.`);
+      await load();
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
 
   useEffect(() => {
     load().catch((e) => setError(errorText(e)));
@@ -91,7 +108,10 @@ export function ProjectsPanel({ onClose, onChanged, onStart }: {
               {list.length === 0 && <div className="hint">No projects yet.</div>}
               {list.map((p) => (
                 <div className="row-item" key={p.name}>
-                  <span className="row-title">{p.name}</span>
+                  <span className="row-title">{p.name}{scoreLine(scores[p.name]) && <span className="hint"> · {scoreLine(scores[p.name])}</span>}</span>
+                  {scores[p.name]?.exists && !scores[p.name]?.error && (
+                    <button className="ghost small" disabled={scores[p.name].running} onClick={() => score(p.name)}>Score</button>
+                  )}
                   <button className="ghost small" onClick={() => open(p.name)}>Instructions</button>
                   <button className="small" onClick={() => onStart(p.name)}>New chat</button>
                 </div>
@@ -104,6 +124,7 @@ export function ProjectsPanel({ onClose, onChanged, onStart }: {
               </select>
               <button type="submit" disabled={!name.trim()}>Create</button>
             </form>
+            {note && <p className="hint ok">{note}</p>}
             {error && <p className="error-text">{error}</p>}
             <div className="sheet-actions"><span className="spacer" /><button onClick={onClose}>Done</button></div>
           </>
@@ -111,6 +132,15 @@ export function ProjectsPanel({ onClose, onChanged, onStart }: {
       </div>
     </div>
   );
+}
+
+function scoreLine(c?: Scorecard): string {
+  if (!c || !c.exists) return "";
+  if (c.error) return "scorecard has a problem: " + c.error;
+  if (c.running) return "scoring now";
+  if (!c.latest) return `scorecard: ${c.questions} questions, not run yet`;
+  const day = new Date(c.latest.started * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return `scorecard ${c.latest.passed}/${c.latest.total} on ${day}`;
 }
 
 const LAST: Record<string, string> = { idle: "finished", running: "running", waiting: "running", error: "had a problem" };
@@ -132,8 +162,9 @@ function JobForm({ job, projects, onSave, onCancel }: {
 }) {
   const [form, setForm] = useState<JobInput>({
     name: job?.name ?? "", schedule: job?.schedule ?? "", prompt: job?.prompt ?? "",
-    project: job?.project ?? "", enabled: job?.enabled ?? true,
+    project: job?.project ?? "", enabled: job?.enabled ?? true, kind: job?.kind ?? "chat",
   });
+  const scoring = form.kind === "scorecard";
   const set = (k: keyof JobInput, v: any) => setForm({ ...form, [k]: v });
   return (
     <form className="job-form" onSubmit={(e) => { e.preventDefault(); onSave(form); }}>
@@ -146,12 +177,19 @@ function JobForm({ job, projects, onSave, onCancel }: {
           {projects.map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}
         </select>
       </label>
-      <label>What Jarvis should do<textarea rows={4} value={form.prompt} onChange={(e) => set("prompt", e.target.value)}
-        placeholder="Do the weekly budget review." /></label>
+      <label className="row"><input type="checkbox" checked={scoring}
+        onChange={(e) => set("kind", e.target.checked ? "scorecard" : "chat")} /> Run this project's scorecard</label>
+      {scoring ? (
+        <p className="hint">Asks every question in the project's scorecard.yaml and grades the answers. Needs a project.</p>
+      ) : (
+        <label>What Jarvis should do<textarea rows={4} value={form.prompt} onChange={(e) => set("prompt", e.target.value)}
+          placeholder="Do the weekly budget review." /></label>
+      )}
       <label className="row"><input type="checkbox" checked={!!form.enabled} onChange={(e) => set("enabled", e.target.checked)} /> On</label>
       <div className="sheet-actions">
         <button type="button" className="ghost" onClick={onCancel}>Cancel</button>
-        <button type="submit" disabled={!form.name?.trim() || !form.schedule?.trim() || !form.prompt?.trim()}>Save</button>
+        <button type="submit" disabled={!form.name?.trim() || !form.schedule?.trim()
+          || (scoring ? !form.project : !form.prompt?.trim())}>Save</button>
       </div>
     </form>
   );

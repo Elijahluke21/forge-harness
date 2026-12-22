@@ -16,6 +16,13 @@ export type Meta = {
 
 export type Project = { name: string; path: string; has_instructions: boolean; updated: number };
 
+export type ScoreRun = { project: string; stamp: string; started: number; finished: number; passed: number; total: number };
+
+export type Scorecard = {
+  exists: boolean; questions: number; error: string; running: boolean; file: string;
+  latest: ScoreRun | null; history: ScoreRun[];
+};
+
 export type Job = {
   id: string;
   name: string;
@@ -24,13 +31,14 @@ export type Job = {
   prompt: string;
   project: string;
   enabled: boolean;
+  kind?: "chat" | "scorecard";
   next_run: number | null;
   last_run: number | null;
   last_status: string | null;
   last_session: string | null;
 };
 
-export type JobInput = Partial<Pick<Job, "name" | "schedule" | "prompt" | "project" | "enabled">>;
+export type JobInput = Partial<Pick<Job, "name" | "schedule" | "prompt" | "project" | "enabled" | "kind">>;
 
 export type ForgeEvent = {
   seq: number;
@@ -106,6 +114,9 @@ export const api = {
     (await call<{ text: string }>("GET", `/api/projects/${encodeURIComponent(name)}/instructions`)).text,
   saveInstructions: (name: string, text: string) =>
     call<Project>("PUT", `/api/projects/${encodeURIComponent(name)}/instructions`, { text }),
+  scorecard: (name: string) => call<Scorecard>("GET", `/api/projects/${encodeURIComponent(name)}/scorecard`),
+  runScorecard: (name: string) =>
+    call<{ started: boolean; questions: number }>("POST", `/api/projects/${encodeURIComponent(name)}/scorecard/run`),
   jobs: () => call<{ jobs: Job[]; timezone: string; enabled: boolean }>("GET", "/api/jobs"),
   createJob: (job: JobInput) => call<Job>("POST", "/api/jobs", job),
   updateJob: (id: string, job: JobInput) => call<Job>("PATCH", `/api/jobs/${id}`, job),
