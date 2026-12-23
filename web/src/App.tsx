@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, getToken, setToken, stream, type Meta, type Project, type VoiceSettings } from "./api";
 import { Chat } from "./Chat";
 import { JobsPanel, ProjectsPanel } from "./Panels";
+import { currentEnv, dismissInstallHint, shouldShowInstallHint } from "./install";
 import { loadPrefs, savePrefs, type Prefs } from "./settings";
 import { afterWakeWord, apply, build, empty, MODE_NAMES, waitingApprovals, type Timeline } from "./timeline";
 import { HandsFree, micAvailable, PushToTalk, say, SpeechBlocked, stopSpeaking, unlockAudio } from "./voice";
@@ -91,6 +92,7 @@ export default function App() {
   const [showJobs, setShowJobs] = useState(false);
   const [projects, setProjects] = useState<Project[]>([]);
   const [newProject, setNewProjectState] = useState(() => localStorage.getItem("forge.project") ?? "");
+  const [installHint, setInstallHint] = useState(() => shouldShowInstallHint(currentEnv()));
   const [recording, setRecording] = useState(false);
   const [listening, setListening] = useState(false);
   const [heard, setHeard] = useState("");
@@ -390,6 +392,12 @@ export default function App() {
             <div className={`orb big ${listening ? "pulse" : ""}`} />
             <h1>{newProject ? `${newProject}: how can I help?` : "How can I help?"}</h1>
             <p>Type below, hold the mic to talk, or turn on listening and say “{prefs.wakeWord}”.</p>
+            {installHint && (
+              <p className="install-hint">
+                Add Jarvis to your Home Screen: tap Share, then Add to Home Screen.
+                <button className="ghost small" onClick={() => { dismissInstallHint(); setInstallHint(false); }}>Got it</button>
+              </p>
+            )}
           </div>
         } />
 

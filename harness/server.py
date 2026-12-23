@@ -41,6 +41,7 @@ import asyncio
 import contextlib
 import hmac
 import json
+import mimetypes
 import os
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -60,6 +61,8 @@ except ImportError as exc:  # pragma: no cover - exercised only without the extr
 
 KEEPALIVE_SECONDS = 15
 PACKAGED_WEB = Path(__file__).parent / "web"
+# So phones read the home screen manifest (Python doesn't know the extension).
+mimetypes.add_type("application/manifest+json", ".webmanifest")
 
 NO_WEB_PAGE = """<!doctype html><meta charset=utf-8><title>Forge</title>
 <body style="font-family:system-ui;background:#0b1220;color:#d8e6f3;padding:3rem">
