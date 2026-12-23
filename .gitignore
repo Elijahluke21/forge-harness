@@ -27,6 +27,9 @@ forge_checkpoint.json
 *.swp
 *.swo
 
+# The NAS deploy's data (config, memory, sessions, update log)
+deploy/nas/data/
+
 # Secrets
 .env
 *.env
