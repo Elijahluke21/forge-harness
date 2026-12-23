@@ -99,3 +99,22 @@ def test_web_app_served_when_built(cfg, tmp_path):
 def test_placeholder_when_not_built(cfg, tmp_path):
     with _client(cfg, tmp_path, web_dir=tmp_path / "missing") as c:
         assert "isn't built" in c.get("/").text
+
+
+def test_home_screen_files_are_served(cfg, tmp_path):
+    import json
+    import shutil
+    from pathlib import Path
+    public = Path(__file__).parent.parent / "web" / "public"
+    web = tmp_path / "web"
+    shutil.copytree(public, web)
+    (web / "index.html").write_text("<!doctype html><title>Jarvis</title>")
+    with _client(cfg, tmp_path, web_dir=web) as c:
+        r = c.get("/manifest.webmanifest")
+        assert r.status_code == 200 and r.headers["content-type"].startswith("application/manifest+json")
+        manifest = json.loads(r.text)
+        assert manifest["display"] == "standalone" and manifest["short_name"] == "Jarvis"
+        for icon in manifest["icons"]:
+            got = c.get(icon["src"])
+            assert got.status_code == 200 and got.content[:8] == b"\x89PNG\r\n\x1a\n"
+        assert c.get("/apple-touch-icon.png").status_code == 200

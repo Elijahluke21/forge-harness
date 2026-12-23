@@ -180,3 +180,4 @@ button.danger { color: var(--bad); }
 }
 .notice.replay { display: block; color: var(--accent); border: 1px solid var(--accent); background: transparent; font: inherit;
   font-size: 0.9rem; cursor: pointer; padding: 0.55rem; }
+.install-hint { margin-top: 1rem; color: var(--muted); font-size: 0.9rem; display: flex; gap: 0.6rem; align-items: center; justify-content: center; flex-wrap: wrap; }
