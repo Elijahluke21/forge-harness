@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, getToken, setToken, stream, type Meta, type Project, type VoiceSettings } from "./api";
 import { Chat } from "./Chat";
+import { useEdgeSwipe, useEscape, useSwipeToDismiss } from "./gestures";
+import { ArrowUpIcon, ClockIcon, ComposeIcon, FolderIcon, GearIcon, MenuIcon, MicIcon, PaperclipIcon, StopIcon, WaveIcon } from "./icons";
 import { JobsPanel, ProjectsPanel } from "./Panels";
 import { currentEnv, dismissInstallHint, shouldShowInstallHint } from "./install";
 import { loadPrefs, savePrefs, type Prefs } from "./settings";
+import { Sheet } from "./sheet";
 import { afterWakeWord, apply, build, empty, MODE_NAMES, waitingApprovals, type Timeline } from "./timeline";
 import { HandsFree, micAvailable, PushToTalk, say, SpeechBlocked, stopSpeaking, unlockAudio } from "./voice";
 
@@ -47,8 +50,7 @@ function SettingsPanel({ prefs, setPrefs, voice, info, onClose, onSignOut }: {
 }) {
   const voices = voice?.voices ?? [prefs.voice];
   return (
-    <div className="sheet-bg" onClick={onClose}>
-      <div className="sheet" onClick={(e) => e.stopPropagation()}>
+    <Sheet onClose={onClose} label="Settings">
         <h2>Settings</h2>
         <label>Voice
           <select value={prefs.voice} onChange={(e) => setPrefs({ ...prefs, voice: e.target.value })}>
@@ -71,8 +73,7 @@ function SettingsPanel({ prefs, setPrefs, voice, info, onClose, onSignOut }: {
           <button className="ghost" onClick={onSignOut}>Forget token</button>
           <button onClick={onClose}>Done</button>
         </div>
-      </div>
-    </div>
+    </Sheet>
   );
 }
 
@@ -88,6 +89,13 @@ export default function App() {
   const [info, setInfo] = useState<Record<string, any>>();
   const [showSettings, setShowSettings] = useState(false);
   const [showList, setShowList] = useState(false);
+  const sidebarRef = useRef<HTMLElement | null>(null);
+  const mainRef = useRef<HTMLElement | null>(null);
+  const closeList = useCallback(() => setShowList(false), []);
+  const openList = useCallback(() => setShowList(true), []);
+  useSwipeToDismiss(sidebarRef, "left", closeList, showList);
+  useEdgeSwipe(mainRef, openList, !showList);
+  useEscape(closeList, showList);
   const [showProjects, setShowProjects] = useState(false);
   const [showJobs, setShowJobs] = useState(false);
   const [projects, setProjects] = useState<Project[]>([]);
@@ -350,10 +358,14 @@ export default function App() {
 
   return (
     <div className={`app ${showList ? "list-open" : ""}`}>
-      <aside className="sidebar">
-        <div className="brand"><span className="orb small" /> Jarvis</div>
+      <div className="scrim" onClick={closeList} aria-hidden="true" />
+      <aside className="sidebar" ref={sidebarRef}>
+        <div className="brand">
+          <span className="orb small" /> <span className="brand-name">Jarvis</span>
+          <button className="icon-btn" aria-label="New chat" title="New chat"
+            onClick={() => { setCurrent(null); setShowList(false); }}><ComposeIcon /></button>
+        </div>
         <div className="new-row">
-          <button className="new" onClick={() => { setCurrent(null); setShowList(false); }}>+ New chat</button>
           <select value={newProject} onChange={(e) => startIn(e.target.value)} aria-label="Project for new chats"
             title="Project for new chats">
             <option value="">No project</option>
@@ -373,15 +385,15 @@ export default function App() {
           ))}
         </nav>
         <div className="side-row">
-          <button className="ghost" onClick={() => { setShowProjects(true); setShowList(false); }}>Projects</button>
-          <button className="ghost" onClick={() => { setShowJobs(true); setShowList(false); }}>Jobs</button>
+          <button className="list-btn" onClick={() => { setShowProjects(true); setShowList(false); }}><FolderIcon size={20} /> Projects</button>
+          <button className="list-btn" onClick={() => { setShowJobs(true); setShowList(false); }}><ClockIcon size={20} /> Jobs</button>
+          <button className="list-btn" onClick={() => { setShowSettings(true); setShowList(false); }}><GearIcon size={20} /> Settings</button>
         </div>
-        <button className="ghost settings-btn" onClick={() => { setShowSettings(true); setShowList(false); }}>Settings</button>
       </aside>
 
-      <main>
+      <main ref={mainRef}>
         <header>
-          <button className="ghost menu" onClick={() => setShowList(!showList)} aria-label="Chats">☰</button>
+          <button className="icon-btn menu" onClick={() => setShowList(!showList)} aria-label="Chats"><MenuIcon /></button>
           <div className="title" title={title}>{title}{headerProject && <span className="project-tag">{headerProject}</span>}</div>
           {meta && !meta.unattended && (
             <select className="mode-select" value={meta.mode || info?.approval_mode || "full"} onChange={(e) => changeMode(e.target.value)}
@@ -391,9 +403,10 @@ export default function App() {
               <option value="read">Read only</option>
             </select>
           )}
-          <button className={`ghost ear ${listening ? "on" : ""}`} onClick={toggleHandsFree}
+          <button className={`icon-btn ear ${listening ? "on" : ""}`} onClick={toggleHandsFree}
+            aria-pressed={listening} aria-label={listening ? "Stop listening" : `Listen for “${prefs.wakeWord}”`}
             title={listening ? "Stop listening" : `Listen for “${prefs.wakeWord}”`}>
-            {listening ? "◉" : "◎"}
+            <WaveIcon />
           </button>
         </header>
 
@@ -439,8 +452,9 @@ export default function App() {
         <form className="composer" onSubmit={(e) => { e.preventDefault(); unlockAudio(); send(draft); }}>
           <input ref={fileInput} type="file" multiple hidden
             onChange={(e) => { setPending([...pending, ...Array.from(e.target.files ?? [])].slice(0, 10)); e.target.value = ""; }} />
-          <button type="button" className="ghost attach" aria-label="Attach a file or photo"
-            onClick={() => fileInput.current?.click()}>📎</button>
+          <div className="field">
+          <button type="button" className="icon-btn attach" aria-label="Attach a file or photo"
+            onClick={() => fileInput.current?.click()}><PaperclipIcon /></button>
           <textarea
             rows={1}
             value={draft}
@@ -454,11 +468,12 @@ export default function App() {
               }
             }}
           />
-          <button type="button" className={`mic ${recording ? "rec" : ""}`} onClick={togglePtt}
-            aria-label={recording ? "Stop and send" : "Talk"}>{recording ? "■" : "🎙"}</button>
+          <button type="button" className={`icon-btn mic ${recording ? "rec" : ""}`} onClick={togglePtt}
+            aria-label={recording ? "Stop and send" : "Talk"}>{recording ? <StopIcon /> : <MicIcon />}</button>
+          </div>
           {running
-            ? <button type="button" className="stop" onClick={() => current && api.cancel(current)}>Stop</button>
-            : <button type="submit" disabled={!draft.trim() && !pending.length}>Send</button>}
+            ? <button type="button" className="round stop" onClick={() => current && api.cancel(current)} aria-label="Stop"><StopIcon size={18} /></button>
+            : <button type="submit" className="round send" disabled={!draft.trim() && !pending.length} aria-label="Send"><ArrowUpIcon size={18} /></button>}
         </form>
       </main>
 

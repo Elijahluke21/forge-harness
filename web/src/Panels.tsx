@@ -1,5 +1,6 @@
 // Projects and scheduled jobs, as sheets over the chat.
 import { useCallback, useEffect, useState } from "react";
+import { Sheet } from "./sheet";
 import { api, type Job, type JobInput, type Project, type Scorecard } from "./api";
 
 function errorText(e: unknown): string {
@@ -83,8 +84,7 @@ export function ProjectsPanel({ onClose, onChanged, onStart }: {
   };
 
   return (
-    <div className="sheet-bg" onClick={onClose}>
-      <div className="sheet wide" onClick={(e) => e.stopPropagation()}>
+    <Sheet wide onClose={onClose} label="Projects">
         {editing ? (
           <>
             <h2>{editing} · instructions</h2>
@@ -129,8 +129,7 @@ export function ProjectsPanel({ onClose, onChanged, onStart }: {
             <div className="sheet-actions"><span className="spacer" /><button onClick={onClose}>Done</button></div>
           </>
         )}
-      </div>
-    </div>
+    </Sheet>
   );
 }
 
@@ -247,8 +246,7 @@ export function JobsPanel({ onClose, onOpenSession }: { onClose: () => void; onO
   };
 
   return (
-    <div className="sheet-bg" onClick={onClose}>
-      <div className="sheet wide" onClick={(e) => e.stopPropagation()}>
+    <Sheet wide onClose={onClose} label="Scheduled jobs">
         <h2>{editing ? (editing === "new" ? "New job" : `Edit ${editing.name}`) : "Scheduled jobs"}</h2>
         {editing ? (
           <JobForm job={editing === "new" ? undefined : editing} projects={projects} onSave={save} onCancel={() => setEditing(null)} />
@@ -280,7 +278,6 @@ export function JobsPanel({ onClose, onOpenSession }: { onClose: () => void; onO
           </>
         )}
         {error && <p className="error-text">{error}</p>}
-      </div>
-    </div>
+    </Sheet>
   );
 }
