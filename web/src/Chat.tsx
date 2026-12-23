@@ -40,10 +40,10 @@ function ToolRow({ item }: { item: Extract<Item, { kind: "tool" }> }) {
   return (
     <div className={`tool depth${Math.min(item.depth, 3)} ${failed ? "failed" : ""}`}>
       <button className="tool-head" onClick={() => setOpen(!open)} aria-expanded={open}>
-        <span className="tool-icon">{failed ? "!" : "⚙"}</span>
+        <span className="tool-icon">{failed ? "!" : "•"}</span>
         <span className="tool-name">{item.name}</span>
         <span className="tool-arg">{prettyInput(item.input)}</span>
-        <span className="chev">{open ? "▾" : "▸"}</span>
+        <span className={`chev ${open ? "open" : ""}`} aria-hidden="true">›</span>
       </button>
       {open && (isEdit && rest.length ? <><div className="tool-sum">{head}</div><Diff text={rest.join("\n")} /></> : <pre className="tool-out">{item.result}</pre>)}
     </div>
