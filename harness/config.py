@@ -111,6 +111,12 @@ class ForgeConfig:
     # Permissions — tools that always need a y/N, whatever the mode
     require_confirm:  list[str] = field(default_factory=list)
 
+    # Web search and page reading (harness/tools/web.py): duckduckgo (no key),
+    # searxng (your own instance at searxng_url) or off.
+    web_search_backend: str = "duckduckgo"
+    searxng_url:      str   = ""
+    web_fetch_max_chars: int = 20_000
+
     # Plug-in tools: MCP servers whose tools Jarvis can use (see harness/mcp.py).
     # Keys go in environment variables named by env_from / headers_from_env.
     mcp_servers:      list[dict] = field(default_factory=list)

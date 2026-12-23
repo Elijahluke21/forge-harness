@@ -23,7 +23,7 @@ MODES = ("full", "ask", "read")
 # Tools that change nothing. Everything else counts as a change.
 READ_ONLY_TOOLS = {
     "read_file", "memory_read", "memory_search", "memory_list",
-    "plan_task", "spawn_agent",
+    "plan_task", "spawn_agent", "web_search", "web_fetch",
 }
 
 _ADMIN_COMMANDS: list[tuple[str, str]] = [

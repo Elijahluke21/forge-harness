@@ -53,6 +53,21 @@ Jobs run with nobody there, so admin steps are skipped. Manage them in the web
 app's Jobs panel; `forge jobs` lists them and `forge jobs run <id>` runs one now.
 Runs missed while the engine was off are skipped, not caught up.
 
+## Web search
+
+Jarvis has `web_search` (titles, addresses and snippets) and `web_fetch` (the
+readable text of one page). Search goes to DuckDuckGo by default, with no key
+or account. To keep searches on your own network, run a SearXNG instance and
+set:
+
+    web_search_backend: searxng
+    searxng_url: http://<nas>:8080      # JSON output must be on in its settings
+
+`web_search_backend: off` removes both tools. `web_fetch` reads only the public
+internet: addresses on this machine, the home network or Tailscale are refused,
+redirects included, so a page can't steer Jarvis into the NAS or the Orin.
+Both tools change nothing, so they work in every approval mode.
+
 ## Plug-in tools
 
 Any MCP (Model Context Protocol) server adds its tools to Jarvis without a
