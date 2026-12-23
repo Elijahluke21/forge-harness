@@ -19,7 +19,7 @@ from harness.memory.store import MemoryStore
 from harness.planning import make_plan_tool
 from harness.router import ModelRouter
 from harness.modes import ApprovalPolicy
-from harness.prompt import build_system_prompt, load_project_instructions
+from harness.prompt import about_user, build_system_prompt, load_profile, load_project_instructions
 from harness.session import ResultCache, SessionStats
 from harness.tools import bash, files, web
 from harness.tools.registry import ToolRegistry
@@ -150,6 +150,7 @@ def build_forge(
         client=client,
         registry=orch_registry,
         system=build_system_prompt(extra=ORCHESTRATOR_GUIDANCE, cwd=str(ws.cwd),
+                                   user=about_user(cfg.user_name, load_profile(cfg.profile_path)),
                                    instructions=instructions),
         instructions=instructions,
         max_tokens=cfg.max_tokens,

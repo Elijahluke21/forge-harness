@@ -48,7 +48,49 @@ def load_project_instructions(cwd: str | os.PathLike, filename: str = "FORGE.md"
     return "\n\n".join(sections)
 
 
-def build_system_prompt(extra: str = "", cwd: str | None = None, instructions: str = "") -> str:
+MAX_PROFILE_CHARS = 4_000
+
+
+def load_profile(path: str | os.PathLike) -> str:
+    """What the person wrote about themselves, or "" if there's nothing."""
+    try:
+        text = Path(path).expanduser().read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return ""
+    return text[:MAX_PROFILE_CHARS]
+
+
+def save_profile(path: str | os.PathLike, text: str) -> str:
+    """Write the profile atomically and return what was saved."""
+    text = str(text).strip()
+    if len(text) > MAX_PROFILE_CHARS:
+        raise ValueError(f"the profile is limited to {MAX_PROFILE_CHARS} characters")
+    p = Path(path).expanduser()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_name(p.name + ".tmp")
+    tmp.write_text(text + ("\n" if text else ""), encoding="utf-8")
+    tmp.replace(p)
+    return text
+
+
+def about_user(name: str = "", profile: str = "") -> str:
+    """The prompt section that says who Jarvis is talking to."""
+    lines = ["## Who you're talking to"]
+    if name:
+        lines.append(f"You're talking with {name}. Speak to them as \"you\", not in the third person, "
+                     f"and don't offer to pass things on to {name}: they're the one reading.")
+    else:
+        lines.append("You're talking with the person who runs this Forge. Speak to them as \"you\".")
+    lines.append("When they tell you something worth keeping, save it with memory_write right away "
+                 "(tag lasting facts about them \"pinned\") and say in a few words what you saved. "
+                 "When they ask you to forget something, use memory_delete.")
+    if profile:
+        lines += ["", "What they've told you about themselves:", profile]
+    return "\n".join(lines)
+
+
+def build_system_prompt(extra: str = "", cwd: str | None = None, instructions: str = "",
+                        user: str = "") -> str:
     """
     Build the system prompt injected on every API call.
     `extra` carries role-specific guidance; `cwd` is the workspace the tools
@@ -70,6 +112,8 @@ def build_system_prompt(extra: str = "", cwd: str | None = None, instructions: s
         "- Be concise. Explain what you did, not what you are about to do.",
     ]
 
+    if user:
+        lines += ["", user]
     if extra:
         lines += ["", extra]
     if instructions:

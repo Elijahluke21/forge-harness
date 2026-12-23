@@ -21,6 +21,11 @@ max_iterations: 20
 
 memory_path: ~/.forge/memory.json
 
+# Who Jarvis is talking to. The profile holds what you've written about
+# yourself in the web app (Settings > About you).
+# user_name: Eli
+# profile_path: ~/.forge/profile.md
+
 # Confine file tools to one directory (bash also starts there).
 # workspace: ~/projects/my-app
 

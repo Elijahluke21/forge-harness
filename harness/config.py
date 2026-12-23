@@ -104,6 +104,11 @@ class ForgeConfig:
     # admin steps), ask (confirms every change) or read (read-only).
     approval_mode:    str   = "full"
 
+    # Who Jarvis is talking to. The profile is what they've written about
+    # themselves (the web app's Settings > About you), kept on this machine.
+    user_name:        str   = "Eli"
+    profile_path:     str   = str(Path.home() / ".forge" / "profile.md")
+
     # Project instructions file read from the workspace (like CLAUDE.md or
     # AGENTS.md); also ~/.forge/FORGE.md for instructions that apply everywhere.
     instructions_file: str  = "FORGE.md"

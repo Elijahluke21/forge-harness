@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, ApiError, getToken, setToken, stream, type Meta, type Project, type VoiceSettings } from "./api";
+import { api, ApiError, getToken, setToken, stream, type Meta, type Profile, type Project, type VoiceSettings } from "./api";
 import { Chat } from "./Chat";
 import { useEdgeSwipe, useEscape, useSwipeToDismiss } from "./gestures";
 import { ArrowUpIcon, ClockIcon, ComposeIcon, FolderIcon, GearIcon, MenuIcon, MicIcon, PaperclipIcon, StopIcon, WaveIcon } from "./icons";
@@ -44,6 +44,41 @@ function TokenScreen({ onDone, wrong }: { onDone: () => void; wrong: boolean }) 
   );
 }
 
+/** What Jarvis knows about the person, saved on the server and read at the start of each chat. */
+function AboutYou() {
+  const [profile, setProfile] = useState<Profile>();
+  const [text, setText] = useState("");
+  const [status, setStatus] = useState("");
+  useEffect(() => {
+    api.profile().then((p) => { setProfile(p); setText(p.text); }).catch(() => setStatus("Couldn't load this right now."));
+  }, []);
+  if (!profile) return status ? <p className="hint">{status}</p> : null;
+  const changed = text.trim() !== profile.text;
+  const save = async () => {
+    setStatus("Saving…");
+    try {
+      const p = await api.saveProfile(text);
+      setProfile(p); setText(p.text);
+      setStatus("Saved. New chats will know this.");
+    } catch (e) {
+      setStatus(e instanceof Error ? e.message : "Couldn't save.");
+    }
+  };
+  return (
+    <div className="about-you">
+      <label>About you{profile.name ? ` (${profile.name})` : ""}
+        <textarea rows={5} maxLength={profile.max_chars} value={text}
+          placeholder="Where you live, your family, your work, how you like answers…"
+          onChange={(e) => { setText(e.target.value); setStatus(""); }} />
+      </label>
+      <div className="about-you-foot">
+        <span className={status.startsWith("Saved") ? "hint ok" : "hint"}>{status || "Jarvis reads this at the start of every chat."}</span>
+        <button className="ghost" disabled={!changed} onClick={save}>Save</button>
+      </div>
+    </div>
+  );
+}
+
 function SettingsPanel({ prefs, setPrefs, voice, info, onClose, onSignOut }: {
   prefs: Prefs; setPrefs: (p: Prefs) => void; voice?: VoiceSettings; info?: Record<string, any>;
   onClose: () => void; onSignOut: () => void;
@@ -61,6 +96,7 @@ function SettingsPanel({ prefs, setPrefs, voice, info, onClose, onSignOut }: {
         <label>Wake word
           <input value={prefs.wakeWord} onChange={(e) => setPrefs({ ...prefs, wakeWord: e.target.value })} />
         </label>
+        <AboutYou />
         <label className="row"><input type="checkbox" checked={prefs.autoSpeak} onChange={(e) => setPrefs({ ...prefs, autoSpeak: e.target.checked })} /> Read every answer aloud</label>
         <p className="hint">Answers to spoken questions are always read aloud. Hands-free listening starts from the ear button.</p>
         {info && (

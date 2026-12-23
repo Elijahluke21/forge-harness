@@ -15,6 +15,8 @@
     PATCH /api/sessions/{id}                 {"title"} -> meta
     PATCH /api/sessions/{id}                 {"mode"} -> full | ask | read
     POST /api/sessions/{id}/approvals/{aid}  {"allow": true|false} answers a waiting step
+    GET  /api/profile                        who Jarvis is talking to, and what they wrote about themselves
+    PUT  /api/profile                        {"text"} replace that profile
     GET  /api/plugins                        plug-in (MCP) servers, their status and tools
     GET  /api/projects                       projects and templates
     POST /api/projects                       {"name", "template"?} -> project
@@ -48,6 +50,7 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 from harness import projects, scorecard, uploads
+from harness.prompt import MAX_PROFILE_CHARS, load_profile, save_profile
 from harness.scheduler import JobStore, Scheduler, ScheduleError
 from harness.service import BadRequest, SessionBusy, SessionManager
 from harness.voice import Voice, VoiceError
@@ -124,6 +127,22 @@ def create_app(manager: SessionManager, token: str | None = None,
     @app.get("/api/info", dependencies=[Depends(auth)])
     def info():
         return manager.info()
+
+    @app.get("/api/profile", dependencies=[Depends(auth)])
+    def get_profile():
+        return {"name": cfg.user_name, "text": load_profile(cfg.profile_path),
+                "max_chars": MAX_PROFILE_CHARS}
+
+    @app.put("/api/profile", dependencies=[Depends(auth)])
+    async def put_profile(request: Request):
+        text = (await _json(request)).get("text")
+        if not isinstance(text, str):
+            raise HTTPException(status_code=400, detail="text is required")
+        try:
+            saved = save_profile(cfg.profile_path, text)
+        except (ValueError, OSError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from None
+        return {"name": cfg.user_name, "text": saved, "max_chars": MAX_PROFILE_CHARS}
 
     @app.get("/api/plugins", dependencies=[Depends(auth)])
     def plugins():
