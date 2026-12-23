@@ -90,6 +90,8 @@ export default function App() {
   const [showProjects, setShowProjects] = useState(false);
   const [showJobs, setShowJobs] = useState(false);
   const [projects, setProjects] = useState<Project[]>([]);
+  const [pending, setPending] = useState<File[]>([]);
+  const fileInput = useRef<HTMLInputElement | null>(null);
   const [newProject, setNewProjectState] = useState(() => localStorage.getItem("forge.project") ?? "");
   const [recording, setRecording] = useState(false);
   const [listening, setListening] = useState(false);
@@ -208,7 +210,8 @@ export default function App() {
 
   const send = useCallback(async (text: string, spoken = false) => {
     const words = text.trim();
-    if (!words) return;
+    const files = spoken ? [] : pending;
+    if (!words && !files.length) return;
     setNotice("");
     let sid = currentRef.current;
     try {
@@ -219,13 +222,20 @@ export default function App() {
         await refreshSessions();
       }
       spokenTurn.current = spoken;
-      await api.send(sid, words);
+      const paths: string[] = [];
+      for (const f of files) {
+        setNotice(`Uploading ${f.name}…`);
+        paths.push((await api.upload(sid, f)).path);
+      }
+      setNotice("");
+      await api.send(sid, words, paths);
       setDraft("");
+      setPending([]);
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) setNotice("Still working on the last message. Stop it first or wait.");
       else setNotice(e instanceof Error ? e.message : String(e));
     }
-  }, [refreshSessions, newProject]);
+  }, [refreshSessions, newProject, pending]);
 
   const answerApproval = useCallback(async (id: string, allow: boolean) => {
     unlockAudio();
@@ -407,7 +417,22 @@ export default function App() {
           </div>
         )}
 
+        {pending.length > 0 && (
+          <div className="attachments">
+            {pending.map((f, i) => (
+              <span className="attachment" key={`${f.name}-${i}`}>
+                {f.name}
+                <button type="button" className="ghost small" aria-label={`Remove ${f.name}`}
+                  onClick={() => setPending(pending.filter((_, j) => j !== i))}>✕</button>
+              </span>
+            ))}
+          </div>
+        )}
         <form className="composer" onSubmit={(e) => { e.preventDefault(); unlockAudio(); send(draft); }}>
+          <input ref={fileInput} type="file" multiple hidden
+            onChange={(e) => { setPending([...pending, ...Array.from(e.target.files ?? [])].slice(0, 10)); e.target.value = ""; }} />
+          <button type="button" className="ghost attach" aria-label="Attach a file or photo"
+            onClick={() => fileInput.current?.click()}>📎</button>
           <textarea
             rows={1}
             value={draft}
@@ -425,7 +450,7 @@ export default function App() {
             aria-label={recording ? "Stop and send" : "Talk"}>{recording ? "■" : "🎙"}</button>
           {running
             ? <button type="button" className="stop" onClick={() => current && api.cancel(current)}>Stop</button>
-            : <button type="submit" disabled={!draft.trim()}>Send</button>}
+            : <button type="submit" disabled={!draft.trim() && !pending.length}>Send</button>}
         </form>
       </main>
 

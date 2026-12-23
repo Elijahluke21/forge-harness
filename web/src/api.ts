@@ -14,6 +14,8 @@ export type Meta = {
   job?: string;
 };
 
+export type Attachment = { path: string; name: string; size: number; type: string };
+
 export type Project = { name: string; path: string; has_instructions: boolean; updated: number };
 
 export type ScoreRun = { project: string; stamp: string; started: number; finished: number; passed: number; total: number };
@@ -80,7 +82,7 @@ async function call<T>(method: string, path: string, body?: unknown, raw?: Blob)
   let payload: BodyInit | undefined;
   if (raw) {
     payload = raw;
-    headers["Content-Type"] = raw.type || "audio/webm";
+    headers["Content-Type"] = raw.type || (raw instanceof File ? "application/octet-stream" : "audio/webm");
   } else if (body !== undefined) {
     payload = JSON.stringify(body);
     headers["Content-Type"] = "application/json";
@@ -124,7 +126,10 @@ export const api = {
   runJob: (id: string) => call<{ started: boolean; session: string | null }>("POST", `/api/jobs/${id}/run`),
   events: async (id: string, after = 0) =>
     (await call<{ events: ForgeEvent[] }>("GET", `/api/sessions/${id}/events?after=${after}`)).events,
-  send: (id: string, text: string) => call<{ accepted: boolean; after: number }>("POST", `/api/sessions/${id}/messages`, { text }),
+  upload: (id: string, file: File) =>
+    call<Attachment>("POST", `/api/sessions/${id}/files?name=${encodeURIComponent(file.name)}`, undefined, file),
+  send: (id: string, text: string, files: string[] = []) =>
+    call<{ accepted: boolean; after: number }>("POST", `/api/sessions/${id}/messages`, files.length ? { text, files } : { text }),
   cancel: (id: string) => call<{ cancelled: boolean }>("POST", `/api/sessions/${id}/cancel`),
   voice: () => call<VoiceSettings>("GET", "/api/voice"),
   transcribe: async (audio: Blob) => (await call<{ text: string }>("POST", "/api/voice/transcribe", undefined, audio)).text,

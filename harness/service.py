@@ -274,6 +274,30 @@ class SessionManager:
 
     # -- turns ------------------------------------------------------------
 
+    def upload(self, sid: str, name: str, data: bytes, content_type: str = "") -> dict:
+        """Save an attached file in the folder this chat works in."""
+        from harness import uploads
+        from harness.tools.workspace import Workspace
+        meta = self.store.meta(sid)   # KeyError if unknown
+        folder = Workspace(meta.get("workspace") or self.cfg.workspace or None).cwd
+        try:
+            path = uploads.save(folder, name, data)
+        except uploads.UploadError as exc:
+            raise BadRequest(str(exc)) from None
+        rel = path.relative_to(folder).as_posix()
+        self._emit(sid, "file_attached", path=rel, size=len(data), type=content_type)
+        return {"path": rel, "name": path.name, "size": len(data), "type": content_type}
+
+    def attached(self, sid: str, paths: list[str]) -> list[dict]:
+        """The files this chat uploaded, by the paths upload() returned."""
+        known = {e.data["path"]: e.data for e in self.store.read(sid) if e.kind == "file_attached"}
+        out = []
+        for p in paths[:20]:
+            if p not in known:
+                raise BadRequest(f"{p!r} wasn't uploaded to this chat")
+            out.append(known[p])
+        return out
+
     async def send(self, sid: str, text: str) -> None:
         """Start a turn in the background. Raises SessionBusy if one is running."""
         live = self._live_session(sid)
