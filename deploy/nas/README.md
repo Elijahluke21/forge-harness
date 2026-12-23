@@ -20,11 +20,34 @@ web app talk to the engine.
 
        tailscale serve --bg --https=8443 http://localhost:8787
 
-**Updating.** To pick up new changes, run this in the repo folder on the NAS:
+**Updating by hand.** To pick up new changes, run this in the repo folder on the NAS:
 
     git pull && cd deploy/nas && docker compose up -d --build
 
 Then reload the Jarvis page on each device.
+
+**Updating on its own.** `update.sh` checks GitHub and redeploys when `dev`
+has something new, so anything merged into `dev` goes live within about 15
+minutes. It only fast-forwards, so it never touches edits made on the NAS.
+It waits while Jarvis is answering someone, builds the new image while the
+old one keeps running, and if the build or the health check fails it goes
+back to the version that was running. Each update is logged to
+`deploy/nas/data/update.log`.
+
+The checkout on the NAS has to be a `git clone` on the `dev` branch. Try it
+once by hand first:
+
+    bash /mnt/user/appdata/forge-harness/deploy/nas/update.sh --dry-run
+
+Then schedule it with Unraid's User Scripts plugin (Settings > User Scripts):
+add a script named `forge-update` with these two lines, and set its schedule
+to Custom, `*/15 * * * *`.
+
+    #!/bin/bash
+    bash /mnt/user/appdata/forge-harness/deploy/nas/update.sh
+
+Change the path if the repo lives somewhere else. To stop updates, set the
+schedule back to Disabled. `--force` rebuilds even when nothing is new.
 
 **Tailscale only.** The container's port is bound to 127.0.0.1, so the engine
 can't be reached from the home LAN or anywhere else except through Tailscale
