@@ -14,6 +14,7 @@
     PATCH /api/sessions/{id}                 {"title"} -> meta
     PATCH /api/sessions/{id}                 {"mode"} -> full | ask | read
     POST /api/sessions/{id}/approvals/{aid}  {"allow": true|false} answers a waiting step
+    GET  /api/plugins                        plug-in (MCP) servers, their status and tools
     GET  /api/projects                       projects and templates
     POST /api/projects                       {"name", "template"?} -> project
     GET  /api/projects/{name}/instructions   {"text"} (its FORGE.md)
@@ -85,6 +86,7 @@ def create_app(manager: SessionManager, token: str | None = None,
 
     @contextlib.asynccontextmanager
     async def lifespan(_app):
+        await manager.start()
         if cfg.scheduler_enabled:
             scheduler.start()
         yield
@@ -119,6 +121,10 @@ def create_app(manager: SessionManager, token: str | None = None,
     @app.get("/api/info", dependencies=[Depends(auth)])
     def info():
         return manager.info()
+
+    @app.get("/api/plugins", dependencies=[Depends(auth)])
+    def plugins():
+        return manager.plugins.info()
 
     @app.get("/api/sessions", dependencies=[Depends(auth)])
     def list_sessions():

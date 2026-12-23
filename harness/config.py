@@ -111,6 +111,10 @@ class ForgeConfig:
     # Permissions — tools that always need a y/N, whatever the mode
     require_confirm:  list[str] = field(default_factory=list)
 
+    # Plug-in tools: MCP servers whose tools Jarvis can use (see harness/mcp.py).
+    # Keys go in environment variables named by env_from / headers_from_env.
+    mcp_servers:      list[dict] = field(default_factory=list)
+
     # Hooks — shell commands run before/after every tool call
     # Each entry: {"on": "pre"|"post", "tool": "*"|"<name>", "cmd": "..."}
     hooks:            list[dict] = field(default_factory=list)

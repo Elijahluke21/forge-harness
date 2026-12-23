@@ -56,3 +56,10 @@ budget:
   max_spawns: 200
   max_tool_calls: 1500
   max_minutes: 180
+
+# Plug-in tools (MCP servers). None yet; see "Plug-in tools" in the README.
+# mcp_servers:
+#   - name: budget
+#     url: https://<nas>.ts.net:5008/mcp
+#     headers_from_env: {Authorization: FORGE_BUDGET_AUTH}
+mcp_servers: []

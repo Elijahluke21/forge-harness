@@ -84,6 +84,7 @@ def build_forge(
     router: ModelRouter | None = None,
     ask_fn=None,
     approval_mode: str | None = None,
+    plugins=None,
 ) -> Forge:
     """
     Pass `client` to use one model for everything (tests, scripts). Otherwise
@@ -92,6 +93,9 @@ def build_forge(
 
     `ask_fn(name, inputs, reason)` answers the approval mode's questions;
     without one (server, `forge exec`) those steps are refused with a message.
+
+    `plugins` is a started harness.mcp.PluginManager; its servers' tools join
+    the orchestrator's (and the workers', for servers marked `workers: true`).
     """
     ws = Workspace(workspace or cfg.workspace or None)
     if client is None:
@@ -120,6 +124,9 @@ def build_forge(
     bash.register(orch_registry, ws)
     files.register(orch_registry, ws)
     memory_tools.register(orch_registry, store)
+    if plugins is not None:
+        plugins.register(orch_registry)
+        plugins.register(worker_registry, workers=True)
 
     instructions = load_project_instructions(ws.cwd, cfg.instructions_file)
     orchestrator = Agent(
@@ -142,7 +149,11 @@ def build_forge(
     orch_registry.add(make_plan_tool(planner_client, store, stats))
     orch_registry.add(make_spawn_tool(orchestrator, worker_registry))
 
-    policy = ApprovalPolicy(mode=approval_mode or cfg.approval_mode, ask_fn=ask_fn)
+    policy = ApprovalPolicy(
+        mode=approval_mode or cfg.approval_mode, ask_fn=ask_fn,
+        extra_read_only=frozenset(plugins.read_only_names()) if plugins is not None else frozenset(),
+        always_ask=frozenset(plugins.ask_names()) if plugins is not None else frozenset(),
+    )
     for reg in (orch_registry, worker_registry):
         reg.set_policy(policy)
         if cfg.require_confirm and confirm_fn:
