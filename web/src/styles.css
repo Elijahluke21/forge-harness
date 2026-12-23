@@ -108,6 +108,9 @@ header .menu { display: none; }
 .composer { display: flex; gap: 0.5rem; align-items: flex-end; padding: 0.6rem max(1rem, calc((100% - 820px) / 2)) 1rem;
   padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
 .composer textarea { flex: 1; resize: none; min-height: 2.75rem; max-height: 12rem; field-sizing: content; }
+.attachments { display: flex; flex-wrap: wrap; gap: 0.4rem; padding: 0 1rem 0.4rem; }
+.attachment { display: inline-flex; align-items: center; gap: 0.3rem; background: var(--panel-2); border: 1px solid var(--line); border-radius: 999px; padding: 0.15rem 0.3rem 0.15rem 0.7rem; font-size: 0.85rem; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.composer .attach { padding: 0.4rem 0.6rem; }
 .mic { background: var(--panel-2); border: 1px solid var(--line); min-width: 2.9rem; }
 .mic.rec { background: var(--bad); border-color: var(--bad); animation: pulse 1.2s infinite; }
 .stop { background: var(--panel-2); border: 1px solid var(--warn); color: var(--warn); }

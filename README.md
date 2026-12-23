@@ -104,6 +104,15 @@ through the gateway's `stt` and `tts` models on the Orin.
     cd web && npm install && npm run build   # then `forge serve` hosts it at /
     cd web && npm run dev                    # live-reload against a local forge serve
 
+### Files and photos
+
+The 📎 button attaches files (up to 10, 25 MB each) to a message. They're saved
+in the chat's folder under `uploads/` (in a project, the project's folder) and
+the message tells Jarvis where they are, so it can read text files such as CSV
+exports and move them where they belong. The Orin's models read text only, so
+Jarvis can't see inside a photo or a PDF yet; it's told so and asks if it needs
+to know what one shows.
+
 ## Engine server
 
 `forge serve` runs the engine that terminals and the web app connect to;

@@ -6,7 +6,8 @@
     GET  /api/sessions                       sessions, newest first
     POST /api/sessions                       {"title"?, "workspace"?, "project"?, "mode"?} -> meta
     GET  /api/sessions/{id}                  meta
-    POST /api/sessions/{id}/messages         {"text"} -> 202, turn runs in the background
+    POST /api/sessions/{id}/files?name=      raw file body -> {"path", ...} saved in the chat's folder
+    POST /api/sessions/{id}/messages         {"text", "files"?} -> 202, turn runs in the background
     POST /api/sessions/{id}/cancel           stop the running turn
     GET  /api/sessions/{id}/events?after=N   events after N as JSON
     GET  /api/sessions/{id}/stream?after=N   the same as Server-Sent Events, live;
@@ -46,8 +47,7 @@ import os
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
-from harness import projects
-from harness import scorecard
+from harness import projects, scorecard, uploads
 from harness.scheduler import JobStore, Scheduler, ScheduleError
 from harness.service import BadRequest, SessionBusy, SessionManager
 from harness.voice import Voice, VoiceError
@@ -320,13 +320,34 @@ def create_app(manager: SessionManager, token: str | None = None,
             raise HTTPException(status_code=502, detail=f"speech service unreachable: {type(exc).__name__}") from None
         return Response(content=audio, media_type="audio/mpeg")
 
+    @app.post("/api/sessions/{sid}/files", dependencies=[Depends(auth)], status_code=201)
+    async def upload_file(sid: str, request: Request, name: str = ""):
+        meta_or_404(sid)
+        declared = request.headers.get("content-length", "")
+        if declared.isdigit() and int(declared) > uploads.MAX_BYTES:
+            raise HTTPException(status_code=413, detail=f"files are limited to {uploads.MAX_BYTES // (1024 * 1024)} MB")
+        data = await request.body()
+        try:
+            return manager.upload(sid, name, data, request.headers.get("content-type", ""))
+        except BadRequest as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from None
+
     @app.post("/api/sessions/{sid}/messages", dependencies=[Depends(auth)], status_code=202)
     async def send_message(sid: str, request: Request):
         meta_or_404(sid)
         body = await _json(request)
         text = str(body.get("text", "")).strip()
-        if not text:
+        files = body.get("files") or []
+        if not isinstance(files, list) or not all(isinstance(f, str) for f in files):
+            raise HTTPException(status_code=400, detail="files must be a list of paths from /files")
+        if not text and not files:
             raise HTTPException(status_code=400, detail="text is required")
+        if files:
+            try:
+                attached = manager.attached(sid, files)
+            except BadRequest as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from None
+            text = ((text or "Here are some files.") + "\n\n" + uploads.note(attached)).strip()
         try:
             await manager.send(sid, text)
         except SessionBusy:
