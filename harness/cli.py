@@ -254,7 +254,15 @@ async def _run_autopilot(args) -> int:
         goal = Path(goal[1:]).read_text(encoding="utf-8")
 
     checks = load_checks(args.checks)
-    forge = build_forge(cfg, workspace=args.workspace)
+    plugins = await _plugins(cfg)
+    try:
+        return await _autopilot_with(cfg, args, goal, checks, plugins)
+    finally:
+        await plugins.close()
+
+
+async def _autopilot_with(cfg, args, goal, checks, plugins) -> int:
+    forge = build_forge(cfg, workspace=args.workspace, plugins=plugins)
     workdir = forge.workspace.cwd
 
     pilot = Autopilot(
@@ -271,14 +279,33 @@ async def _run_autopilot(args) -> int:
     return 0 if result.status == "done" else 1
 
 
+async def _plugins(cfg):
+    """Start the configured plug-in servers for a terminal run."""
+    from harness.mcp import PluginManager
+    plugins = PluginManager(cfg.mcp_servers)
+    await plugins.start()
+    return plugins
+
+
 async def _run_repl(args) -> int:
     from harness.local import LocalSession
     from harness.ui.commands import ReplContext, ask_approval
     from harness.ui.repl import confirm_tool, on_spawn, on_tool, repl
 
     cfg = load_config()
+    plugins = await _plugins(cfg)
+    try:
+        return await _repl_with(cfg, args, plugins, repl, on_tool, on_spawn, confirm_tool,
+                                ask_approval, LocalSession, ReplContext)
+    finally:
+        await plugins.close()
+
+
+async def _repl_with(cfg, args, plugins, repl, on_tool, on_spawn, confirm_tool, ask_approval,
+                     LocalSession, ReplContext) -> int:
     forge = build_forge(cfg, workspace=args.top_workspace, on_tool_call=on_tool, on_spawn=on_spawn,
-                        confirm_fn=confirm_tool, ask_fn=ask_approval, approval_mode=args.mode)
+                        confirm_fn=confirm_tool, ask_fn=ask_approval, approval_mode=args.mode,
+                        plugins=plugins)
     workspace = str(forge.workspace.cwd)
     resume = None
     if args.command == "resume":
@@ -302,13 +329,6 @@ async def _run_exec(args) -> int:
     refused and the model says what it needed. Progress goes to stderr, the
     answer to stdout, so `forge exec ... > answer.md` works.
     """
-    import json
-
-    from harness.budget import HarnessAbort
-    from harness.local import LocalSession
-    from harness.service import _drop_unfinished_turn
-    from harness.text import strip_think
-
     err = Console(stderr=True)
     prompt = args.prompt
     if prompt == "-":
@@ -329,8 +349,23 @@ async def _run_exec(args) -> int:
                       highlight=False)
 
     cfg = load_config()
+    plugins = await _plugins(cfg)
+    try:
+        return await _exec_with(cfg, args, prompt, err, on_tool, on_spawn, plugins)
+    finally:
+        await plugins.close()
+
+
+async def _exec_with(cfg, args, prompt, err, on_tool, on_spawn, plugins) -> int:
+    import json
+
+    from harness.budget import HarnessAbort
+    from harness.local import LocalSession
+    from harness.service import _drop_unfinished_turn
+    from harness.text import strip_think
+
     forge = build_forge(cfg, workspace=args.workspace or args.top_workspace, on_tool_call=on_tool,
-                        on_spawn=on_spawn, approval_mode=args.exec_mode or args.mode)
+                        on_spawn=on_spawn, approval_mode=args.exec_mode or args.mode, plugins=plugins)
     agent = forge.orchestrator
     try:
         session = LocalSession.open(cfg.sessions_dir, str(forge.workspace.cwd), resume=args.resume)

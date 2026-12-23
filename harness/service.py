@@ -109,6 +109,7 @@ class SessionManager:
         store: SessionStore | None = None,
         router: ModelRouter | None = None,
         client: BaseClient | None = None,
+        plugins=None,
     ):
         """
         `client` forces one model for every session (tests). Otherwise every
@@ -119,6 +120,12 @@ class SessionManager:
         self.client = client
         self.router = None if client else (router or make_router(cfg))
         self._live: dict[str, LiveSession] = {}
+        from harness.mcp import PluginManager
+        self.plugins = plugins if plugins is not None else PluginManager(cfg.mcp_servers)
+
+    async def start(self) -> None:
+        """Start the plug-in servers; sessions made before this get no plug-in tools."""
+        await self.plugins.start()
 
     # -- sessions ---------------------------------------------------------
 
@@ -267,6 +274,7 @@ class SessionManager:
             router=self.router,
             ask_fn=None if meta.get("unattended") else self._make_ask(sid, live),
             approval_mode=meta.get("mode") or None,
+            plugins=self.plugins if self.plugins.started else None,
         )
         live.forge.orchestrator.messages = self.store.load_messages(sid)
         self._live[sid] = live
@@ -364,6 +372,7 @@ class SessionManager:
         for sid, live in list(self._live.items()):
             if live.busy:
                 await self.cancel(sid)
+        await self.plugins.close()
 
 
 def _title_from(text: str) -> str:

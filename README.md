@@ -53,6 +53,31 @@ Jobs run with nobody there, so admin steps are skipped. Manage them in the web
 app's Jobs panel; `forge jobs` lists them and `forge jobs run <id>` runs one now.
 Runs missed while the engine was off are skipped, not caught up.
 
+## Plug-in tools
+
+Any MCP (Model Context Protocol) server adds its tools to Jarvis without a
+change to Forge: NAS files, Actual Budget, Home Assistant, Google and so on.
+List them in the config; each tool shows up as `mcp__<server>__<tool>`.
+
+    mcp_servers:
+      - name: files                      # a server Forge starts itself
+        command: ["npx", "-y", "@modelcontextprotocol/server-filesystem", "/projects"]
+        read_only: [read_file, list_directory, search_files]
+      - name: budget                     # a server already running (streamable HTTP)
+        url: https://nas.example.ts.net:5008/mcp
+        headers_from_env: {Authorization: FORGE_BUDGET_AUTH}
+        tools: [get_month, list_categories]   # only these (default: all)
+        ask: [import_transactions]            # always ask first
+        workers: true                         # sub-agents get them too
+
+Keys stay out of the config: `env_from` and `headers_from_env` name
+environment variables. Plug-in tools follow the approval mode like Forge's
+own: anything not in `read_only` counts as a change, and tools in `ask` wait
+for your OK in every mode (in scheduled jobs they're refused). A server that
+won't start is skipped; `GET /api/plugins` shows each one's status and tools.
+Servers start once with `forge serve` (or the terminal command) and are
+shared by every chat.
+
 ## Scorecards
 
 A scorecard is a fixed set of real questions with the answers you trust, used

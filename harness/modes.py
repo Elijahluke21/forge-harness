@@ -95,14 +95,20 @@ class Decision:
 class ApprovalPolicy:
     mode: str = "full"
     ask_fn: AskFn | None = None
+    # Plug-in tools (harness.mcp): ones the config marks as changing nothing,
+    # and ones that always need the user's OK.
+    extra_read_only: frozenset[str] = frozenset()
+    always_ask: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
         if self.mode not in MODES:
             raise ValueError(f"approval mode must be one of {', '.join(MODES)}, not {self.mode!r}")
 
     def decide(self, name: str, inputs: dict) -> Decision:
-        changes = name not in READ_ONLY_TOOLS
+        changes = name not in READ_ONLY_TOOLS and name not in self.extra_read_only
         admin = admin_reason(name, inputs)
+        if name in self.always_ask and not admin:
+            admin = "is a plug-in step the config says always needs your OK"
         if self.mode == "read" and changes:
             return Decision("deny", "Forge is in read-only mode (/mode full to allow changes)")
         if admin:
