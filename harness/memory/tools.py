@@ -66,39 +66,41 @@ def register(registry: ToolRegistry, store: MemoryStore, read_only: bool = False
     if read_only:
         return
 
-        @registry.register(
-            name="memory_write",
-            description=(
-                "Save a fact, preference, decision, or piece of context to persistent memory. "
-                "Use this whenever you learn something worth remembering across sessions: "
-                "user preferences, project facts, file locations, decisions made."
-            ),
-            input_schema={
-                "type": "object",
-                "properties": {
-                    "key":     {"type": "string", "description": "Short unique identifier (e.g. 'project_language', 'user_name')."},
-                    "content": {"type": "string", "description": "The fact to remember."},
-                    "tags":    {"type": "array",  "items": {"type": "string"}, "description": "Optional category tags."},
-                },
-                "required": ["key", "content"],
+    @registry.register(
+        name="memory_write",
+        description=(
+            "Save a fact, preference, decision, or piece of context to persistent memory. "
+            "Use this whenever you learn something worth remembering across sessions: "
+            "user preferences, project facts, file locations, decisions made. "
+            "Tag lasting facts about the person you're helping (where they live, how they like "
+            "things done) with \"pinned\" so you always see them. Writing a key again replaces it."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "key":     {"type": "string", "description": "Short unique identifier (e.g. 'project_language', 'user_name')."},
+                "content": {"type": "string", "description": "The fact to remember."},
+                "tags":    {"type": "array",  "items": {"type": "string"}, "description": "Optional category tags."},
             },
-        )
-        async def memory_write(key: str, content: str, tags: list[str] | None = None) -> str:
-            store.set(key, content, tags)
-            return f"remembered: [{key}] {content}"
+            "required": ["key", "content"],
+        },
+    )
+    async def memory_write(key: str, content: str, tags: list[str] | None = None) -> str:
+        store.set(key, content, tags)
+        return f"remembered: [{key}] {content}"
 
-        @registry.register(
-            name="memory_delete",
-            description="Delete a memory entry by key.",
-            input_schema={
-                "type": "object",
-                "properties": {
-                    "key": {"type": "string"},
-                },
-                "required": ["key"],
+    @registry.register(
+        name="memory_delete",
+        description="Delete a memory entry by key.",
+        input_schema={
+            "type": "object",
+            "properties": {
+                "key": {"type": "string"},
             },
-        )
-        async def memory_delete(key: str) -> str:
-            if store.delete(key):
-                return f"deleted memory: {key}"
-            return f"[no memory found for key '{key}']"
+            "required": ["key"],
+        },
+    )
+    async def memory_delete(key: str) -> str:
+        if store.delete(key):
+            return f"deleted memory: {key}"
+        return f"[no memory found for key '{key}']"

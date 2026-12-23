@@ -58,6 +58,13 @@ export type VoiceSettings = {
   wake_word: string;
 };
 
+/** Who Jarvis is talking to, and what they've written about themselves. */
+export interface Profile {
+  name: string;
+  text: string;
+  max_chars: number;
+}
+
 const TOKEN_KEY = "forge.token";
 
 export function getToken(): string {
@@ -131,6 +138,8 @@ export const api = {
   send: (id: string, text: string, files: string[] = []) =>
     call<{ accepted: boolean; after: number }>("POST", `/api/sessions/${id}/messages`, files.length ? { text, files } : { text }),
   cancel: (id: string) => call<{ cancelled: boolean }>("POST", `/api/sessions/${id}/cancel`),
+  profile: () => call<Profile>("GET", "/api/profile"),
+  saveProfile: (text: string) => call<Profile>("PUT", "/api/profile", { text }),
   voice: () => call<VoiceSettings>("GET", "/api/voice"),
   transcribe: async (audio: Blob) => (await call<{ text: string }>("POST", "/api/voice/transcribe", undefined, audio)).text,
   speak: (text: string, voice?: string) => call<Blob>("POST", "/api/voice/speak", { text, voice }),
