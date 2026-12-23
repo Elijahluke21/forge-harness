@@ -5,6 +5,7 @@ main.py and the `forge` CLI used to each carry their own copy of this wiring;
 they now share this one.
 """
 
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -20,7 +21,7 @@ from harness.router import ModelRouter
 from harness.modes import ApprovalPolicy
 from harness.prompt import build_system_prompt, load_project_instructions
 from harness.session import ResultCache, SessionStats
-from harness.tools import bash, files
+from harness.tools import bash, files, web
 from harness.tools.registry import ToolRegistry
 from harness.tools.workspace import Workspace
 
@@ -71,6 +72,18 @@ def make_router(cfg: ForgeConfig) -> ModelRouter:
         models=cfg.models,
         max_concurrent=cfg.max_concurrent_requests,
     )
+
+
+def make_web_tools(cfg: ForgeConfig):
+    """The web tools for this config, or None when they're off or misconfigured."""
+    from harness.tools.web import WebError, WebTools
+    if cfg.web_search_backend == "off":
+        return None
+    try:
+        return WebTools(cfg.web_search_backend, cfg.searxng_url, cfg.web_fetch_max_chars)
+    except WebError as exc:
+        print(f"[forge] web tools off: {exc}", file=sys.stderr)
+        return None
 
 
 def build_forge(
@@ -124,6 +137,10 @@ def build_forge(
     bash.register(orch_registry, ws)
     files.register(orch_registry, ws)
     memory_tools.register(orch_registry, store)
+    web_tools = make_web_tools(cfg)
+    if web_tools is not None:
+        web.register(orch_registry, web_tools)
+        web.register(worker_registry, web_tools)
     if plugins is not None:
         plugins.register(orch_registry)
         plugins.register(worker_registry, workers=True)
